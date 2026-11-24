@@ -20,6 +20,10 @@ const QuoteSchema = z.object({
         market_cap: z.number().nullable(),
         market_cap_dominance: z.number(),
         fully_diluted_market_cap: z.number(),
+        // Opcionales (solo en algunas respuestas/monedas)
+        cex_volume_24h: z.number().nullish(),
+        dex_volume_24h: z.number().nullish(),
+        tvl: z.number().nullish(),
         last_updated: z.string(),
     }),
 });
@@ -49,6 +53,12 @@ export const CryptoQuotesListSchema = z.object({
 
 
 // CRIPTO DETAILS
+// La API omite algunos campos según la moneda (p. ej. BTC no trae `contract_address`;
+// ETH y USDT no traen `date_launched`). Los campos opcionales se normalizan a un valor
+// por defecto para que una ausencia no invalide toda la respuesta.
+const optionalText = z.string().nullish().transform((v) => v ?? null);
+const urlList = z.array(z.string()).nullish().transform((v) => v ?? []);
+
 export const CryptoDetailsSchema = z.object({
     status: StatusObjectSchema,
     data: z.record(
@@ -56,17 +66,28 @@ export const CryptoDetailsSchema = z.object({
             id: z.number(),
             name: z.string(),
             symbol: z.string(),
-            category: z.string(),
-            description: z.string(),
+            category: z.string().nullish().transform((v) => v ?? ""),
+            description: z.string().nullish().transform((v) => v ?? ""),
             logo: z.string(),
             urls: z.object({
-                website: z.array(z.string()),
-                twitter: z.array(z.string()),
-                explorer: z.array(z.string()),
-                source_code: z.array(z.string()),
+                website: urlList,
+                twitter: urlList,
+                explorer: urlList,
+                source_code: urlList,
+                technical_doc: urlList,
+                reddit: urlList,
+                message_board: urlList,
+                chat: urlList,
+            }).nullish().transform((v) => v ?? {
+                website: [], twitter: [], explorer: [], source_code: [], technical_doc: [], reddit: [], message_board: [], chat: [],
             }),
-            date_added: z.string(),
-            date_launched: z.string().nullable(),
+            // Aviso de CoinMarketCap sobre la moneda (migraciones, delisting…); suele venir vacío
+            notice: optionalText,
+            "tag-names": z.array(z.string()).nullish().transform((v) => v ?? []),
+            // Nota: `platform` de este endpoint NO es la red del token (BTC → «Bitcoin», UNI → «Uniswap»);
+            // la red correcta está en el endpoint de precios (QuotesDetailsSchema.platform).
+            date_added: optionalText,
+            date_launched: optionalText,
             contract_address: z.array(
                 z.object({
                     contract_address: z.string(),
@@ -80,7 +101,7 @@ export const CryptoDetailsSchema = z.object({
                         }),
                     })
                 })
-            ),
+            ).nullish().transform((v) => v ?? []),
         })
     )
 })
@@ -94,6 +115,12 @@ const QuotesDetailsSchema = z.object({
     circulating_supply: z.number().nullable(),
     total_supply: z.number().nullable(),
     cmc_rank: z.number(),
+    // Opcionales: no todas las monedas los traen
+    num_market_pairs: z.number().nullish(),
+    tvl_ratio: z.number().nullish(),
+    infinite_supply: z.boolean().nullish(),
+    // Red principal del token (null en monedas nativas como BTC o ETH)
+    platform: z.object({ name: z.string() }).nullish().transform((v) => v ?? null),
     quote: QuoteSchema,
 })
 
@@ -221,3 +248,6 @@ export type PortfolioItem = {
     totalValue: number;
     totalInvested: number;
 }
+/** Información fija de una moneda (descripción, enlaces, contratos…). */
+export type CoinInfoType = z.infer<typeof CryptoDetailsSchema>['data'][string];
+export type CoinContractType = CoinInfoType['contract_address'][number];

@@ -2,54 +2,53 @@
 @tailwind components;
 @tailwind utilities;
 
-/* --- Configuración Base --- */
+/* --- Tokens de color (canales RGB, ver tailwind.config.js). La web solo tiene modo oscuro. --- */
 :root {
   font-family: 'Inter', system-ui, Avenir, Helvetica, Arial, sans-serif;
   line-height: 1.5;
   font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
 
-  /* Variables Light Theme */
-  --color-primary: #3861fb;
-  --color-secondary: #e2e8f0;
-  --color-background: #f7f9fc;
-  --color-text: #1b1d1f;
-  
-  /* Scrollbar Light */
-  --scrollbar-thumb: rgba(0, 0, 0, 0.2);
-  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.4);
-}
+  /* Controles nativos (calendario, autocompletado, scroll) en oscuro */
+  color-scheme: dark;
 
-.dark {
-  /* Variables Dark Theme */
-  --color-primary: #3861fb;
-  --color-secondary: #1b1d1f;
-  --color-background: #111212;
-  --color-text: #f8fafc;
+  --color-primary: 76 116 255;     /* #4c74ff */
+  --color-secondary: 38 41 46;     /* #26292e */
+  --color-background: 13 14 16;    /* #0d0e10 */
+  --color-text: 241 245 249;       /* #f1f5f9 */
 
-  /* Scrollbar Dark (Spotify Style) */
-  --scrollbar-thumb: rgba(255, 255, 255, 0.3);
-  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.5);
+  --scrollbar-thumb: rgb(255 255 255 / 0.25);
+  --scrollbar-thumb-hover: rgb(255 255 255 / 0.45);
 }
 
 html, body {
   width: 100%;
-  height: 100%;
+  min-height: 100%;
+  background-color: rgb(var(--color-background));
+  color: rgb(var(--color-text));
+}
+
+html {
   scroll-behavior: smooth;
-  background-color: var(--color-background);
-  color: var(--color-text);
-  transition: background-color 0.3s ease;
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
+
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
-/* --- Scrollbar Exacto Spotify --- */
+/* --- Scrollbar --- */
 ::-webkit-scrollbar {
-  /* Ancho total del área de scroll */
   width: 12px;
+  height: 12px;
 }
 
 ::-webkit-scrollbar-track {
@@ -59,10 +58,8 @@ html, body {
 ::-webkit-scrollbar-thumb {
   background-color: var(--scrollbar-thumb);
   border-radius: 10px;
-  /* El truco: un borde transparente que reduce el tamaño visual del thumb */
   border: 3px solid transparent;
   background-clip: padding-box;
-  transition: background-color 0.2s ease;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -73,35 +70,71 @@ html, body {
   display: none;
 }
 
-/* Soporte para Firefox */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
-/* --- Utilidades de Tailwind Adaptadas --- */
+/* Foco: los campos de texto y desplegables nunca muestran borde ni anillo al escribir o pulsar.
+   El contorno se reserva para botones y enlaces, y solo al navegar con teclado (accesibilidad). */
+input:focus,
+input:focus-visible,
+select:focus,
+select:focus-visible,
+textarea:focus,
+textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+:where(:focus-visible:not(input, select, textarea)) {
+  outline: 2px solid rgb(var(--color-primary) / 0.6);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+/* --- Ancho común de la app: navbar y todas las páginas usan el mismo contenedor --- */
+@layer components {
+  .page-container {
+    @apply mx-auto w-full max-w-6xl px-4 md:px-8;
+  }
+}
+
+/* --- Sin zoom automático al enfocar campos en móvil ---
+   iOS Safari amplía la página si un campo tiene una fuente < 16px.
+   En pantallas táctiles forzamos 16px en todos los controles de texto
+   (con !important para ganar a utilidades como text-sm). El zoom con
+   los dedos sigue funcionando porque no tocamos el viewport. */
+@media (pointer: coarse), (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  select,
+  textarea,
+  [contenteditable="true"] {
+    font-size: 16px !important;
+  }
+}
+
+/* Filas deslizables sin barra de scroll visible (siguen siendo desplazables) */
 @layer utilities {
-  .bg-primary {
-    background-color: var(--color-primary);
+  .no-scrollbar {
+    scrollbar-width: none;
   }
-
-  .bg-secondary {
-    background-color: var(--color-secondary);
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
+}
 
-  .text-primary {
-    color: var(--color-primary);
-  }
-
-  .text-secondary {
-    color: var(--color-secondary);
-  }
-
-  .bg-background {
-    background-color: var(--color-background);
-  }
-
-  .text-text {
-    color: var(--color-text);
+/* Logo de CoinMarketCap como icono: el SVG hace de máscara y se pinta con el color del texto,
+   así cambia de color (activo/inactivo, claro/oscuro) igual que el resto de iconos. */
+@layer components {
+  .cmc-logo-icon {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    background-color: currentColor;
+    -webkit-mask: url('/coinmarketcap-min.svg') center / contain no-repeat;
+    mask: url('/coinmarketcap-min.svg') center / contain no-repeat;
   }
 }

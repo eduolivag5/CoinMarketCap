@@ -1,185 +1,152 @@
-import { useNavigate } from "react-router-dom"
-import { PortfolioItem } from "../../types"
-import { cutFirst8Digits, formatMarketCap, formatNumber } from "../../utils";
-import { IoIosAddCircle } from "react-icons/io";
-import { BiTransfer } from "react-icons/bi";
-import { FaTrash } from "react-icons/fa";
-import { HiOutlineWallet } from "react-icons/hi2";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { HiArrowsRightLeft, HiOutlineTrash, HiPlus } from "react-icons/hi2";
+import type { Position } from "../../hooks/usePortfolio";
 import { useTransactionStore } from "../../store/transactions";
-import { useState } from "react";
+import { formatPrice, formatSignedUsd } from "../../utils";
 import AddTransaction from "./AddTransaction";
+import { ChangeText, headRowClass, rowClass } from "../table/TableParts";
 
-interface PortfolioTableProps {
-    portfolio: PortfolioItem[]
-}
+/** Cantidad exacta de monedas (sin abreviar). */
+const formatAmount = (value: number) => new Intl.NumberFormat("es-ES", { maximumFractionDigits: 8 }).format(value);
+const tone = (value: number | null) => (value === null || value === 0 ? "text-text/60" : value > 0 ? "text-positive" : "text-negative");
 
-export default function PortfolioTable({ portfolio }: PortfolioTableProps) {
+/** Posiciones de la cartera, de mayor a menor valor. Pulsar una fila abre sus transacciones. */
+export default function PortfolioTable({ positions }: { positions: Position[] }) {
     const navigate = useNavigate();
     const { removeAllCoinTransactions } = useTransactionStore();
-    const [isOpen, setIsOpen] = useState(false);
 
-    const handleOpen = () => {
-        setIsOpen(!isOpen);
-    };
+    // Formulario para añadir una operación con la moneda de la fila ya elegida
+    const [formOpen, setFormOpen] = useState(false);
+    const [formCoin, setFormCoin] = useState<Position["coin"] | null>(null);
+    const closeForm = useCallback(() => setFormOpen(false), []);
+
+    // Eliminar todas las transacciones de una moneda: en dos pasos (confirmación durante 3 s)
+    const [confirmId, setConfirmId] = useState<number | null>(null);
+    useEffect(() => {
+        if (confirmId === null) return;
+        const timer = setTimeout(() => setConfirmId(null), 3000);
+        return () => clearTimeout(timer);
+    }, [confirmId]);
+
+    const actionButton = "grid h-8 w-8 place-items-center rounded-lg text-text/60 transition-colors hover:bg-secondary hover:text-text";
 
     return (
-        <div className="w-full">
-            {portfolio.length === 0 ? (
-                <div className="flex flex-col items-center justify-center p-12 text-center rounded-3xl bg-secondary/10 space-y-3 my-6">
-                    <div className="w-14 h-14 rounded-2xl bg-secondary/30 flex items-center justify-center text-primary shadow-sm">
-                        <HiOutlineWallet className="w-7 h-7 opacity-70" />
-                    </div>
-                    <div className="space-y-1">
-                        <p className="font-bold text-base">No hay transacciones en tu portfolio</p>
-                        <p className="text-xs opacity-60 font-medium">Añade activos para comenzar a monitorizar tus inversiones.</p>
-                    </div>
-                </div>
-            ) : ( 
-                <div className="overflow-x-auto">
-                    <table className="w-full border-collapse">
-                        <thead>
-                            <tr className='text-xs uppercase tracking-wider opacity-50 border-b border-secondary/40'>
-                                <th className="px-4 md:px-5 py-3 text-left font-bold">Moneda</th>                           
-                                <th className="px-4 md:px-5 py-3 text-left font-bold">Precio</th>
-                                <th className="px-4 md:px-5 py-3 text-left font-bold hidden md:table-cell">Capitalización</th>
-                                <th className="px-4 md:px-5 py-3 text-left font-bold hidden md:table-cell">1h %</th>
-                                <th className="px-4 md:px-5 py-3 text-left font-bold hidden md:table-cell">24h %</th>
-                                <th className="px-4 md:px-5 py-3 text-left font-bold hidden md:table-cell">7d %</th>
-                                <th className="px-4 md:px-5 py-3 text-right md:text-left font-bold">Inversión / Cantidad</th>
-                                <th className="px-4 md:px-5 py-3 text-left font-bold hidden md:table-cell">Precio Compra</th>
-                                <th className="px-4 md:px-5 py-3 text-right font-bold">Valor / PNL</th>
-                                <th className="px-4 md:px-5 py-3 text-right font-bold hidden md:table-cell">Acciones</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-secondary/20">
-                            {portfolio.map((portfolioItem) => {
-                                const pnl = portfolioItem.totalValue - portfolioItem.totalInvested;
-                                const isPositivePnl = pnl >= 0;
-
-                                return (
-                                    <tr 
-                                        key={portfolioItem.coin.id} 
-                                        onClick={() => navigate(`transactions/${portfolioItem.coin.id}`)} 
-                                        className='text-sm group hover:bg-secondary/15 transition-colors duration-200 cursor-pointer'
-                                    >
-                                        <td className="px-4 md:px-5 py-4 flex items-center gap-3">
-                                            <img 
-                                                src={portfolioItem.coin.logo} 
-                                                alt={portfolioItem.coin.name} 
-                                                className="w-8 h-8 rounded-full bg-secondary/20 p-0.5 shadow-sm" 
-                                            />
-                                            <div>
-                                                <p className="font-bold tracking-tight">{portfolioItem.coin.name}</p>
-                                                <p className='text-xs uppercase opacity-55 font-semibold'>{portfolioItem.coin.symbol}</p>
-                                            </div>
-                                        </td>                            
-                                        
-                                        <td className="px-4 md:px-5 py-4">
-                                            <div>
-                                                <p className="font-bold">
-                                                    {portfolioItem.coin.quotes?.USD.price
-                                                        ? `$${cutFirst8Digits(portfolioItem.coin.quotes.USD.price)}`
-                                                        : ''}
-                                                </p>
-                                                <p className={`md:hidden text-xs font-bold ${portfolioItem.coin.quotes?.USD.percent_change_24h && portfolioItem.coin.quotes?.USD.percent_change_24h > 0 ? "text-positive" : "text-negative"}`}>
-                                                    {portfolioItem.coin.quotes?.USD.percent_change_24h 
-                                                        ? `${formatNumber(portfolioItem.coin.quotes.USD.percent_change_24h.toFixed(2))}%`
-                                                        : ""}
-                                                </p>
-                                            </div>                           
-                                        </td>
-
-                                        <td className="px-4 md:px-5 py-4 hidden md:table-cell text-xs font-medium opacity-80">
-                                            {portfolioItem.coin.quotes?.USD.market_cap &&
-                                                formatMarketCap(portfolioItem.coin.quotes?.USD.market_cap)
-                                            }
-                                        </td>
-
-                                        <td className={`px-4 md:px-5 py-4 hidden md:table-cell text-xs font-bold ${
-                                            portfolioItem.coin.quotes?.USD.percent_change_1h && portfolioItem.coin.quotes?.USD.percent_change_1h > 0 ? "text-positive" : "text-negative"
-                                        }`}>
-                                            {portfolioItem.coin.quotes?.USD.percent_change_1h 
-                                                ? `${formatNumber(portfolioItem.coin.quotes.USD.percent_change_1h.toFixed(2))}%`
-                                                : ""}
-                                        </td>
-
-                                        <td className={`px-4 md:px-5 py-4 hidden md:table-cell text-xs font-bold ${
-                                            portfolioItem.coin.quotes?.USD.percent_change_24h && portfolioItem.coin.quotes?.USD.percent_change_24h > 0 ? "text-positive" : "text-negative"
-                                        }`}>
-                                            {portfolioItem.coin.quotes?.USD.percent_change_24h 
-                                                ? `${formatNumber(portfolioItem.coin.quotes.USD.percent_change_24h.toFixed(2))}%`
-                                                : ""}
-                                        </td>
-
-                                        <td className={`px-4 md:px-5 py-4 hidden md:table-cell text-xs font-bold ${
-                                            portfolioItem.coin.quotes?.USD.percent_change_7d && portfolioItem.coin.quotes?.USD.percent_change_7d > 0 ? "text-positive" : "text-negative"
-                                        }`}>
-                                            {portfolioItem.coin.quotes?.USD.percent_change_7d 
-                                                ? `${formatNumber(portfolioItem.coin.quotes.USD.percent_change_7d.toFixed(2))}%`
-                                                : ""}
-                                        </td>
-
-                                        <td className="px-4 md:px-5 py-4 text-right md:text-left">
-                                            <p className='font-bold'>${portfolioItem.totalInvested.toFixed(2)}</p>
-                                            <p className="text-xs opacity-60 font-medium">{portfolioItem.amount.toFixed(2)} {portfolioItem.coin.symbol}</p>
-                                        </td>
-
-                                        <td className="px-4 md:px-5 py-4 hidden md:table-cell font-medium opacity-80 text-xs">
-                                            {cutFirst8Digits(portfolioItem.averagePrice)}$
-                                        </td>
-
-                                        <td className="px-4 md:px-5 py-4 text-right">
-                                            <div>
-                                                <p className="font-bold">${portfolioItem.totalValue.toFixed(2)}</p>
-                                                <p className={`text-xs font-bold ${isPositivePnl ? 'text-positive' : 'text-negative'}`}>
-                                                    {isPositivePnl ? `+$${pnl.toFixed(2)}` : `-$${Math.abs(pnl).toFixed(2)}`}
+        <>
+            <div className="-mx-2 overflow-x-auto overflow-y-hidden md:mx-0">
+                <table className="w-full table-fixed border-separate border-spacing-0 text-sm md:table-auto">
+                    <thead className="text-xs text-text/50">
+                        <tr className={headRowClass}>
+                            <th scope="col" className="px-2 py-3 text-left font-medium md:px-3">Activo</th>
+                            <th scope="col" className="hidden px-3 py-3 text-right font-medium md:table-cell">Precio</th>
+                            <th scope="col" className="w-[44%] px-2 py-3 text-right font-medium md:w-auto md:px-3">Tenencia</th>
+                            <th scope="col" className="hidden px-3 py-3 text-right font-medium lg:table-cell">Precio medio</th>
+                            <th scope="col" className="hidden px-3 py-3 text-right font-medium md:table-cell">Beneficio</th>
+                            <th scope="col" className="hidden px-3 py-3 text-right font-medium lg:table-cell">Peso</th>
+                            <th scope="col" className="hidden w-28 px-3 py-3 md:table-cell"><span className="sr-only">Acciones</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {positions.map((p) => {
+                            const id = Number(p.coin.id);
+                            const confirming = confirmId === id;
+                            return (
+                                <tr key={p.coin.id} onClick={() => navigate(`/portfolio/transactions/${p.coin.id}`)} className={rowClass}>
+                                    {/* Activo (en móvil, con el precio y la variación de 24 h debajo) */}
+                                    <td className="px-2 py-3 md:px-3 md:py-4">
+                                        <div className="flex min-w-0 items-center gap-3">
+                                            {p.coin.logo
+                                                ? <img src={p.coin.logo} alt="" loading="lazy" className="h-8 w-8 shrink-0 rounded-full" />
+                                                : <span className="h-8 w-8 shrink-0 rounded-full bg-secondary" />}
+                                            <div className="min-w-0">
+                                                <p className="truncate font-semibold leading-tight transition-colors group-hover:text-primary">{p.coin.name}</p>
+                                                <p className="mt-0.5 flex items-center gap-1.5 text-xs text-text/50">
+                                                    <span className="uppercase">{p.coin.symbol}</span>
+                                                    <span className="md:hidden">· {formatPrice(p.price)}</span>
                                                 </p>
                                             </div>
-                                        </td>
+                                        </div>
+                                    </td>
 
-                                        <td className="px-4 md:px-5 py-4 text-right hidden md:table-cell">
-                                            <div className='flex items-center gap-1.5 justify-end'>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        handleOpen();
-                                                    }}
-                                                    className="w-9 h-9 rounded-xl bg-secondary/30 hover:bg-primary hover:text-white flex items-center justify-center transition-all duration-200 shadow-sm"
-                                                    title="Añadir transacción"
-                                                >
-                                                    <IoIosAddCircle className="w-4 h-4" />
-                                                </button>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        navigate(`transactions/${portfolioItem.coin.id}`);
-                                                    }}
-                                                    className="w-9 h-9 rounded-xl bg-secondary/30 hover:bg-primary hover:text-white flex items-center justify-center transition-all duration-200 shadow-sm"
-                                                    title="Ver transacciones"
-                                                >
-                                                    <BiTransfer className="w-3.5 h-3.5" />
-                                                </button>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        removeAllCoinTransactions(portfolioItem.coin.id);
-                                                    }}
-                                                    className="w-9 h-9 rounded-xl bg-secondary/30 hover:bg-negative hover:text-white flex items-center justify-center transition-all duration-200 shadow-sm"
-                                                    title="Eliminar todo"
-                                                >
-                                                    <FaTrash className="w-3.5 h-3.5" />
-                                                </button>
+                                    <td className="hidden px-3 py-4 text-right md:table-cell">
+                                        <p className="font-medium tabular-nums">{formatPrice(p.price)}</p>
+                                        <ChangeText value={p.change24h} />
+                                    </td>
+
+                                    {/* Tenencia: valor y cantidad (en móvil, también el beneficio) */}
+                                    <td className="px-2 py-3 text-right md:px-3 md:py-4">
+                                        <p className="font-semibold tabular-nums">{formatPrice(p.value)}</p>
+                                        <p className="mt-0.5 truncate text-xs tabular-nums text-text/50">
+                                            {formatAmount(p.amount)} <span className="uppercase">{p.coin.symbol}</span>
+                                        </p>
+                                        <p className={`mt-0.5 text-xs font-semibold tabular-nums md:hidden ${tone(p.pnl)}`}>
+                                            {formatSignedUsd(p.pnl)}
+                                            {p.pnlPct !== null && <span className="font-medium opacity-80"> ({p.pnlPct >= 0 ? "+" : ""}{p.pnlPct.toFixed(1)}%)</span>}
+                                        </p>
+                                    </td>
+
+                                    <td className="hidden px-3 py-4 text-right tabular-nums text-text/70 lg:table-cell">{formatPrice(p.averagePrice)}</td>
+
+                                    <td className="hidden px-3 py-4 text-right md:table-cell">
+                                        <p className={`font-semibold tabular-nums ${tone(p.pnl)}`}>{formatSignedUsd(p.pnl)}</p>
+                                        <ChangeText value={p.pnlPct} />
+                                    </td>
+
+                                    {/* Peso en la cartera, con mini barra */}
+                                    <td className="hidden px-3 py-4 lg:table-cell">
+                                        <div className="ml-auto w-20">
+                                            <p className="text-right text-xs font-semibold tabular-nums">{p.share.toFixed(1)}%</p>
+                                            <div className="mt-1 h-1 overflow-hidden rounded-full bg-secondary/70">
+                                                <div className="h-full rounded-full bg-primary" style={{ width: `${p.share}%` }} />
                                             </div>
-                                        </td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </div>
-            )}
+                                        </div>
+                                    </td>
 
-            <AddTransaction isOpen={isOpen} onClose={() => handleOpen()} onConfirm={() => handleOpen()} transaction={null} />
-        </div>
-    )
+                                    <td className="hidden px-3 py-4 md:table-cell">
+                                        <div className={`flex items-center justify-end gap-1 transition-opacity focus-within:opacity-100 group-hover:opacity-100 ${confirming ? "opacity-100" : "opacity-0"}`}>
+                                            <button
+                                                type="button"
+                                                onClick={(e) => { e.stopPropagation(); setFormCoin(p.coin); setFormOpen(true); }}
+                                                aria-label={`Añadir transacción de ${p.coin.name}`}
+                                                title="Añadir transacción"
+                                                className={actionButton}
+                                            >
+                                                <HiPlus className="h-4 w-4" />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={(e) => { e.stopPropagation(); navigate(`/portfolio/transactions/${p.coin.id}`); }}
+                                                aria-label={`Ver transacciones de ${p.coin.name}`}
+                                                title="Ver transacciones"
+                                                className={actionButton}
+                                            >
+                                                <HiArrowsRightLeft className="h-4 w-4" />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    if (confirming) removeAllCoinTransactions(id);
+                                                    else setConfirmId(id);
+                                                }}
+                                                aria-label={confirming ? "Confirmar eliminación" : `Eliminar ${p.coin.name} de la cartera`}
+                                                title={confirming ? undefined : "Eliminar de la cartera"}
+                                                className={`flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold transition-colors
+                                                    ${confirming ? "bg-negative text-white" : "text-text/60 hover:bg-negative/10 hover:text-negative"}`}
+                                            >
+                                                <HiOutlineTrash className="h-4 w-4" />
+                                                {confirming && "¿Seguro?"}
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
+
+            <AddTransaction isOpen={formOpen} onClose={closeForm} defaultCoin={formCoin} />
+        </>
+    );
 }

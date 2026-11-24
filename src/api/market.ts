@@ -15,6 +15,7 @@ export async function getFearAndGreedIndex() {
             return response.data.data
         } else {
             console.log(response.error)
+            throw new Error('Respuesta de la API no válida')
         }
 
     } catch (error) {
@@ -39,6 +40,7 @@ export async function getGlobalMetrics() {
             return response.data.data
         } else {
             console.log(response.error)
+            throw new Error('Respuesta de la API no válida')
         }
 
     } catch (error) {

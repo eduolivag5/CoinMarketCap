@@ -50,6 +50,15 @@ export function formatBigNumber(number: number | string, decimals: number = 2): 
 }
 
 
+/** Precio legible: 2 decimales si es ≥ 1 $, y hasta 6 cifras significativas si es menor (0.00001234). */
+export function formatPrice(price: number | null | undefined): string {
+  if (price === null || price === undefined || isNaN(price)) return '—';
+  if (Math.abs(price) >= 1) {
+    return `$${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(price)}`;
+  }
+  return `$${new Intl.NumberFormat('en-US', { maximumSignificantDigits: 6 }).format(price)}`;
+}
+
 export function cutFirst8Digits(input: number | string): string {
   try {
     // Si el input es un número, conviértelo a string
@@ -94,32 +103,56 @@ export function getCoordinates(value: number, radius: number = 87) {
 }
 
 
+/**
+ * Agrupa las transacciones por moneda en posiciones de cartera.
+ * - Compras (cantidad > 0): suman cantidad y coste.
+ * - Ventas (cantidad < 0): restan cantidad y reducen el coste al precio medio de compra
+ *   (coste medio), de modo que vender no altera el precio medio de lo que queda.
+ * - Las posiciones vendidas por completo no se incluyen.
+ */
 export function convertTransactionsToPortfolio(transactions: Transaction[]) {
-  const grouped = transactions.reduce((acc: Record<string, PortfolioItem>, transaction) => {
-      const coinId = transaction.coin.id;
+  // Orden cronológico: el coste medio depende del orden de compras y ventas
+  const ordered = transactions.map((t, i) => ({ t, i })).sort((a, b) => a.t.date.localeCompare(b.t.date) || a.i - b.i).map(({ t }) => t);
+  const grouped: Record<string, PortfolioItem> = {};
 
-      if (!acc[coinId]) {
-          acc[coinId] = {
+  for (const transaction of ordered) {
+      const coinId = transaction.coin.id;
+      const current = grouped[coinId] ??= {
           coin: transaction.coin,
           amount: 0,
           averagePrice: 0,
           totalValue: 0,
           totalInvested: 0,
-          };
+      };
+
+      if (transaction.amount >= 0) {
+          current.amount += transaction.amount;
+          current.totalInvested += transaction.amount * transaction.price;
+      } else {
+          const sold = Math.min(-transaction.amount, current.amount);
+          current.totalInvested -= sold * current.averagePrice;
+          current.amount -= sold;
       }
 
-      const current = acc[coinId];
+      current.averagePrice = current.amount > 0 ? current.totalInvested / current.amount : 0;
+      current.totalValue = current.amount * (transaction.coin.quotes?.USD?.price ?? 0);
+  }
 
-      // Actualizar los valores agrupados
-      current.amount += transaction.amount;
-      current.totalInvested += transaction.amount * transaction.price;
-      current.totalValue += transaction.amount * transaction.coin.quotes?.USD?.price!;
+  // Fuera las posiciones cerradas (cantidad ~0 tras vender todo)
+  return Object.values(grouped).filter((item) => item.amount > 1e-12);
+}
+/**
+ * Los logos de CoinMarketCap existen en varios tamaños (64x64, 128x128, 200x200) con la misma URL
+ * cambiando ese segmento. Devuelve un srcSet para que el navegador elija según la densidad de la pantalla
+ * y el logo se vea nítido en pantallas retina. Si la URL no sigue ese formato, se usa tal cual.
+ */
+export function logoSrcSet(url: string) {
+  if (!/\/\d+x\d+\//.test(url)) return undefined;
+  const at = (size: number) => url.replace(/\/\d+x\d+\//, `/${size}x${size}/`);
+  return `${at(64)} 1x, ${at(128)} 2x, ${at(200)} 3x`;
+}
 
-      // Calcular el precio promedio
-      current.averagePrice = current.totalInvested / current.amount;
-
-      return acc;
-  }, {});
-
-  return Object.values(grouped);
+/** Importe en dólares con signo: «+$12.30», «−$4.10» (el signo menos tipográfico, no «$-4.10»). */
+export function formatSignedUsd(value: number) {
+  return `${value > 0 ? "+" : value < 0 ? "−" : ""}${formatPrice(Math.abs(value))}`;
 }

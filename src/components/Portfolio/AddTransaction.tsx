@@ -1,249 +1,407 @@
-import { useMutation } from "@tanstack/react-query";
-import { useState, useEffect } from "react";
-import { FaSearch } from "react-icons/fa";
-import { IoClose } from "react-icons/io5";
+import { ReactNode, useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { v4 as uuidv4 } from "uuid";
+import { HiMagnifyingGlass, HiOutlineTrash, HiXMark } from "react-icons/hi2";
 import { searchCoins } from "../../api/coins";
 import { SearchItemType } from "../../types";
-import { useTransactionStore } from "../../store/transactions";
-import { v4 as uuidv4 } from 'uuid';
-import { cutFirst8Digits } from "../../utils";
+import { Transaction, useTransactionStore } from "../../store/transactions";
+import { formatPrice } from "../../utils";
+import Modal from "../ui/Modal";
+import DatePicker from "../ui/DatePicker";
+import AnimatedNumber from "../ui/AnimatedNumber";
+import Loading from "../Loading";
+import { ChangeText } from "../table/TableParts";
+
+type TradeType = "buy" | "sell";
 
 interface AddTransactionProps {
     isOpen: boolean;
     onClose: () => void;
-    onConfirm: () => void;
-    transaction: any;  
+    /**
+     * Se llama tras guardar (con el id de la transacción guardada, para resaltarla) o eliminar (sin id).
+     * Por defecto, solo se cierra.
+     */
+    onConfirm?: (savedId?: string) => void;
+    /** Transacción a editar; null/undefined para crear una nueva. */
+    transaction?: Transaction | null;
+    /** Moneda preseleccionada al crear (p. ej. desde la fila de una moneda en la cartera). */
+    defaultCoin?: SearchItemType | null;
 }
 
-export default function AddTransaction({ isOpen, onClose, onConfirm, transaction }: AddTransactionProps) {
-    const { addTransaction, editTransaction } = useTransactionStore();
+/** Fecha de hoy («YYYY-MM-DD») en hora local (toISOString usaría UTC y de madrugada daría el día anterior). */
+const today = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
-    const [searchText, setSearchText] = useState('');
-    const [results, setResults] = useState<SearchItemType[] | undefined>([]);
-    const [selectedCoin, setSelectedCoin] = useState<SearchItemType | undefined>(undefined);
-    const [amount, setAmount] = useState<number | string>('');
-    const [price, setPrice] = useState<number | string>('');
-    const [datetime, setDatetime] = useState<string>('');
-    const [debounceTimeout, setDebounceTimeout] = useState<ReturnType<typeof setTimeout> | null>(null);    
+/** Cantidad exacta de monedas (sin abreviar): 0,0153 · 1.250,5… */
+const formatAmount = (value: number) => new Intl.NumberFormat("es-ES", { maximumFractionDigits: 8 }).format(value);
 
+/** Valor de un campo numérico (admite coma decimal); NaN si no es un número. */
+const toNumber = (value: string) => Number(value.replace(",", "."));
+
+/** Retrasa un valor (para no buscar en cada pulsación de tecla). */
+function useDebounced<T>(value: T, delay = 350) {
+    const [debounced, setDebounced] = useState(value);
     useEffect(() => {
-        if (transaction) {
-            setSelectedCoin(transaction.coin);
-            setAmount(transaction.amount.toString());
-            setPrice(transaction.price.toString());
-            setDatetime(transaction.date);
-            setSearchText(transaction.coin?.symbol || '');
-        }
-    }, [transaction]);
+        const timer = setTimeout(() => setDebounced(value), delay);
+        return () => clearTimeout(timer);
+    }, [value, delay]);
+    return debounced;
+}
 
-    const mutation = useMutation({
-        mutationKey: ['search', searchText],  
-        mutationFn: async (query: string) => searchCoins(query),
-        onSuccess: (data) => setResults(data),
-        onError: (error) => console.error('Error al buscar:', error),
+const labelClass = "text-xs font-medium text-text/55";
+const fieldClass =
+    "w-full rounded-xl bg-secondary/40 px-3.5 py-2.5 text-sm font-semibold tabular-nums outline-none transition-colors placeholder:font-medium placeholder:text-text/30 focus:bg-secondary/60 " +
+    "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
+/** Atajo junto a la etiqueta de un campo («Usar todo», «Precio actual»). */
+const shortcutClass = "text-[11px] font-semibold text-primary transition-opacity hover:opacity-80";
+
+/** Etiqueta de campo con un atajo opcional a la derecha (ocupa una sola línea). */
+function FieldLabel({ htmlFor, children, action }: { htmlFor?: string; children: ReactNode; action?: ReactNode }) {
+    return (
+        <div className="mb-1.5 flex min-h-[18px] items-baseline justify-between gap-2">
+            <label htmlFor={htmlFor} className={labelClass}>{children}</label>
+            {action}
+        </div>
+    );
+}
+
+/** Formulario de compra/venta en una ventana modal (crear y editar). */
+export default function AddTransaction({ isOpen, onClose, onConfirm, transaction, defaultCoin }: AddTransactionProps) {
+    const { transactions, addTransaction, editTransaction, removeTransaction } = useTransactionStore();
+    const isEditing = !!transaction;
+
+    const [type, setType] = useState<TradeType>("buy");
+    const [coin, setCoin] = useState<SearchItemType | null>(null);
+    const [search, setSearch] = useState("");
+    const [amount, setAmount] = useState("");
+    const [price, setPrice] = useState("");
+    const [date, setDate] = useState(today());
+    const [submitted, setSubmitted] = useState(false);
+    const [confirmDelete, setConfirmDelete] = useState(false);
+
+    // Al abrir: cargar la transacción a editar, o dejar el formulario limpio (con la moneda sugerida, si la hay)
+    useEffect(() => {
+        if (!isOpen) return;
+        setType(transaction && transaction.amount < 0 ? "sell" : "buy");
+        setCoin(transaction?.coin ?? defaultCoin ?? null);
+        setAmount(transaction ? String(Math.abs(transaction.amount)) : "");
+        setPrice(transaction ? String(transaction.price) : defaultCoin?.quotes?.USD.price ? String(defaultCoin.quotes.USD.price) : "");
+        setDate(transaction?.date ?? today());
+        setSearch("");
+        setSubmitted(false);
+        setConfirmDelete(false);
+    }, [isOpen, transaction, defaultCoin]);
+
+    // Búsqueda de monedas (con retardo y caché)
+    const term = useDebounced(search.trim());
+    const { data: results, isFetching: searching } = useQuery({
+        queryKey: ["coin-search", term.toLowerCase()],
+        queryFn: () => searchCoins(term),
+        enabled: isOpen && !coin && term.length >= 2,
+        staleTime: 60_000,
     });
 
-    const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const query = e.target.value;
-        setSearchText(query);
+    // Cantidad disponible de la moneda (para no vender más de lo que se tiene)
+    const holdings = useMemo(() => {
+        if (!coin) return 0;
+        return transactions
+            .filter((t) => t.coin.id === coin.id && t.id !== transaction?.id)
+            .reduce((sum, t) => sum + t.amount, 0);
+    }, [transactions, coin, transaction]);
 
-        if (debounceTimeout) {
-            clearTimeout(debounceTimeout);
+    const amountValue = toNumber(amount);
+    const priceValue = toNumber(price);
+    const total = amountValue > 0 && priceValue > 0 ? amountValue * priceValue : 0;
+    const currentPrice = coin?.quotes?.USD.price ?? null;
+
+    const errors = {
+        coin: !coin ? "Elige una moneda." : null,
+        amount: !(amountValue > 0)
+            ? "Introduce una cantidad mayor que 0."
+            : type === "sell" && amountValue > holdings + 1e-12
+                ? `Solo tienes ${formatAmount(holdings)} ${coin?.symbol ?? ""}.`
+                : null,
+        price: !(priceValue > 0) ? "Introduce un precio mayor que 0." : null,
+        date: !date ? "Elige una fecha." : date > today() ? "La fecha no puede ser futura." : null,
+    };
+    const isValid = Object.values(errors).every((e) => !e);
+
+    const submit = () => {
+        setSubmitted(true);
+        if (!isValid || !coin) return;
+
+        const data: Transaction = {
+            // Al editar se conserva el id (antes se generaba uno nuevo y se perdía la referencia)
+            id: transaction?.id ?? uuidv4(),
+            amount: type === "sell" ? -amountValue : amountValue,
+            price: priceValue,
+            date,
+            coin,
+        };
+
+        if (isEditing) editTransaction(data.id, data);
+        else addTransaction(data);
+        if (onConfirm) onConfirm(data.id);
+        else onClose();
+    };
+
+    const remove = () => {
+        if (!transaction) return;
+        if (!confirmDelete) {
+            setConfirmDelete(true);
+            return;
         }
-
-        if (query.length >= 2) {
-            const timeout = setTimeout(() => mutation.mutate(query), 500);
-            setDebounceTimeout(timeout);
-        } else {
-            setResults([]);
-        }
+        removeTransaction(transaction.id);
+        if (onConfirm) onConfirm();
+        else onClose();
     };
 
-    const handleSelectCoin = (coin: SearchItemType) => {
-        setSelectedCoin(coin);
-        setSearchText(coin.symbol || '');
-        setPrice(coin.quotes?.USD.price || '');
-        setResults([]);
-    };
-
-    const handleAddTransaction = () => {
-        if (selectedCoin && amount && price && datetime) {
-            const newTransaction = {
-                id: uuidv4(), 
-                amount: Number(amount),
-                price: Number(price),
-                date: datetime,
-                coin: selectedCoin
-            };
-
-            if (transaction && transaction.id) {
-                editTransaction(transaction.id, newTransaction); 
-            } else {
-                addTransaction(newTransaction); 
-            }
-            handleResetForm(); 
-            onConfirm(); 
-        }
-    };
-
-    const handleResetForm = () => {
-        setSearchText('');
-        setResults([]);
-        setSelectedCoin(undefined);
-        setAmount('');
-        setPrice('');
-        setDatetime('');
-    };
-
-    if (!isOpen) return null;
+    const showError = (key: keyof typeof errors) => submitted && errors[key];
 
     return (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-            <div className="w-full max-w-lg rounded-3xl shadow-2xl p-6 md:p-8 bg-background border border-secondary/20 space-y-6 animate-in fade-in zoom-in-95 duration-200">
-                
-                {/* Header */}
-                <div className="flex items-center justify-between">
-                    <div>
-                        <h2 className="text-xl font-bold tracking-tight">
-                            {transaction ? 'Editar transacción' : 'Añadir transacción'}
-                        </h2>
-                        <p className="text-xs opacity-60 font-medium mt-0.5">
-                            Gestiona los detalles de tu activo e inversión.
-                        </p>
-                    </div>
-                    <button
-                        onClick={() => { handleResetForm(); onClose(); }}
-                        className="w-9 h-9 rounded-2xl bg-secondary/20 hover:bg-secondary/40 flex items-center justify-center transition-all duration-200"
-                    >
-                        <IoClose className="w-5 h-5 opacity-70" />
-                    </button>
-                </div>
-
-                {/* Buscador de Moneda */}
-                <div className="space-y-2 relative">
-                    <label className="text-xs font-bold uppercase tracking-wider opacity-60">Buscar Moneda</label>
-                    <div className="relative flex items-center bg-secondary/20 rounded-2xl px-4 py-3 border border-transparent focus-within:border-primary/50 transition-colors">
-                        <FaSearch className="w-4 h-4 opacity-40 mr-3" />
-                        <input
-                            type="text"
-                            value={searchText}
-                            onChange={handleSearchChange}
-                            placeholder="Busca por nombre o símbolo (ej. Bitcoin, BTC)..."
-                            className="w-full text-sm focus:outline-none bg-transparent font-medium border-none ring-0 outline-none placeholder:text-secondary-foreground/40"
-                        />
-                    </div>
-                    
-                    {results && results.length > 0 && (
-                        <div className="absolute left-0 right-0 top-full mt-2 rounded-2xl bg-background shadow-xl space-y-1 p-2 max-h-56 overflow-y-auto z-20 backdrop-blur-md">
-                            {results.map((result) => (
-                                <button
-                                    key={result.id}
-                                    onClick={() => handleSelectCoin(result)}
-                                    className="flex text-xs items-center justify-between px-4 py-2.5 w-full hover:bg-secondary/20 rounded-xl transition-colors text-left"
-                                >
-                                    <div className="flex items-center gap-3">
-                                        <img src={result.logo} alt={result.name} className="w-7 h-7 rounded-full bg-secondary/30 p-0.5" />
-                                        <div>
-                                            <p className="font-bold">{result.name}</p>
-                                            <p className="text-[10px] uppercase opacity-50 font-semibold">{result.symbol}</p>
-                                        </div>
-                                    </div>
-                                    
-                                    <div className="text-right">
-                                        <p className="font-bold">
-                                            {result.quotes?.USD.price && `$${cutFirst8Digits(result.quotes?.USD.price)}`}
-                                        </p>
-                                        <p className={`font-bold ${result.quotes?.USD.percent_change_24h && result.quotes?.USD.percent_change_24h > 0 ? 'text-positive' : 'text-negative'}`}> 
-                                            {result.quotes?.USD.percent_change_24h ? `${result.quotes?.USD.percent_change_24h.toFixed(2)}%` : '0.00%'}
-                                        </p>
-                                    </div>
-                                </button>
-                            ))}
-                        </div>
+        <Modal
+            open={isOpen}
+            onClose={onClose}
+            title={isEditing ? "Editar transacción" : "Nueva transacción"}
+            description={isEditing ? "Modifica los datos de la operación." : "Registra una compra o una venta en tu cartera."}
+            footer={
+                <div className="flex items-center gap-2">
+                    {isEditing && (
+                        <button
+                            type="button"
+                            onClick={remove}
+                            onBlur={() => setConfirmDelete(false)}
+                            className={`flex h-10 items-center gap-1.5 rounded-xl px-3.5 text-sm font-semibold transition-colors
+                                ${confirmDelete ? "bg-negative text-white" : "text-negative hover:bg-negative/10"}`}
+                        >
+                            <HiOutlineTrash className="h-4 w-4" />
+                            {confirmDelete ? "¿Seguro?" : <span className="hidden sm:inline">Eliminar</span>}
+                        </button>
                     )}
-                </div>
-
-                {/* Formulario de Inputs */}
-                <form className="grid grid-cols-1 md:grid-cols-2 gap-4" onSubmit={(e) => e.preventDefault()}>
-                    <div className="space-y-1.5">
-                        <label htmlFor="amount" className="text-xs font-bold uppercase tracking-wider opacity-60">Cantidad:</label>
-                        <input
-                            type="number"
-                            id="amount"
-                            value={amount}
-                            onChange={(e) => setAmount(e.target.value)}
-                            className="w-full rounded-2xl p-3 text-sm focus:outline-none bg-secondary/20 border-none outline-none ring-0 focus:ring-1 focus:ring-primary/50 transition-colors font-medium [color-scheme:dark] placeholder:text-secondary-foreground/40"
-                            placeholder="0.00"
-                        />
-                    </div>
-
-                    <div className="space-y-1.5">
-                        <label htmlFor="price" className="text-xs font-bold uppercase tracking-wider opacity-60">Precio unitario ($):</label>
-                        <input
-                            type="number"
-                            id="price"
-                            value={price}
-                            onChange={(e) => setPrice(e.target.value)}
-                            className="w-full rounded-2xl p-3 text-sm focus:outline-none bg-secondary/20 border-none outline-none ring-0 focus:ring-1 focus:ring-primary/50 transition-colors font-medium [color-scheme:dark] placeholder:text-secondary-foreground/40"
-                            placeholder="0.00"
-                        />
-                    </div>
-
-                    <div className="space-y-1.5">
-                        <label htmlFor="datetime" className="text-xs font-bold uppercase tracking-wider opacity-60">Fecha:</label>
-                        <input
-                            type="date"
-                            id="datetime"
-                            value={datetime}
-                            onChange={(e) => setDatetime(e.target.value)}
-                            className="w-full rounded-2xl p-3 text-sm focus:outline-none bg-secondary/20 border-none outline-none ring-0 focus:ring-1 focus:ring-primary/50 transition-colors font-medium [color-scheme:dark] [&::-webkit-calendar-picker-indicator]:opacity-60 [&::-webkit-calendar-picker-indicator]:hover:opacity-100 [&::-webkit-calendar-picker-indicator]:cursor-pointer"
-                        />
-                    </div>    
-
-                    <div className="space-y-1.5">
-                        <label className="text-xs font-bold uppercase tracking-wider opacity-60">Moneda seleccionada:</label>
-                        <div className="w-full rounded-2xl p-2.5 text-sm border-none bg-secondary/10 flex items-center gap-3">
-                            {selectedCoin ? (
-                                <>
-                                    <img src={selectedCoin.logo} alt={selectedCoin.symbol} className="w-7 h-7 rounded-full bg-secondary/30 p-0.5" />
-                                    <div>
-                                        <p className="font-bold leading-tight">{selectedCoin.name}</p>
-                                        <p className="text-[10px] uppercase opacity-50 font-semibold">{selectedCoin.symbol}</p>
-                                    </div>
-                                </>
-                            ) : (
-                                <span className="text-xs opacity-50 font-medium px-2">Ninguna seleccionada</span>
-                            )}
-                        </div>
-                    </div>
-
-                    <div className="col-span-full space-y-1.5 pt-2">
-                        <label className="text-xs font-bold uppercase tracking-wider opacity-60">Total gastado (Inversión)</label>
-                        <div className="w-full rounded-2xl px-4 py-3 bg-secondary/30 border-none flex items-center justify-between">
-                            <span className="text-xs opacity-60 font-medium">Cálculo automático</span>
-                            <span className="text-lg font-bold tracking-tight">
-                                {price && amount ? `$${(Number(price) * Number(amount)).toFixed(2)}` : '$0.00'}
-                            </span>
-                        </div>
-                    </div>
-                </form>
-
-                {/* Botones de Acción */}
-                <div className="flex items-center justify-end gap-3 pt-2">
                     <button
-                        onClick={() => { handleResetForm(); onClose(); }}
-                        className="px-5 py-2.5 rounded-2xl font-bold text-xs bg-secondary/30 hover:bg-secondary/50 transition-all duration-200 border-none"
+                        type="button"
+                        onClick={onClose}
+                        className="ml-auto h-10 rounded-xl px-3.5 text-sm font-semibold text-text/70 transition-colors hover:bg-secondary/60"
                     >
                         Cancelar
                     </button>
                     <button
-                        onClick={handleAddTransaction}
-                        className="px-6 py-2.5 rounded-2xl font-bold text-xs bg-primary text-white hover:opacity-90 transition-all duration-200 shadow-md shadow-primary/25 border-none"
+                        type="submit"
+                        form="transaction-form"
+                        className="h-10 rounded-xl bg-primary px-5 text-sm font-semibold text-white shadow-sm shadow-primary/30 transition-opacity hover:opacity-90"
                     >
-                        Confirmar
+                        Guardar
                     </button>
                 </div>
-            </div>
-        </div>
+            }
+        >
+            <form
+                id="transaction-form"
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    submit();
+                }}
+                className="space-y-4"
+                noValidate
+            >
+                {/* Compra / Venta: selector compacto con una píldora que se desliza y cambia de color */}
+                <div className="flex items-center justify-between gap-3">
+                    <span className={labelClass}>Operación</span>
+                    <div className="relative grid w-44 grid-cols-2 rounded-lg bg-secondary/40 p-0.5" role="radiogroup" aria-label="Tipo de operación">
+                        <span
+                            aria-hidden
+                            className={`absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-md shadow-sm transition-[transform,background-color] duration-300 ease-smooth
+                                ${type === "buy" ? "translate-x-0 bg-positive" : "translate-x-full bg-negative"}`}
+                        />
+                        {([
+                            { value: "buy", label: "Compra" },
+                            { value: "sell", label: "Venta" },
+                        ] as const).map((option) => (
+                            <button
+                                key={option.value}
+                                type="button"
+                                role="radio"
+                                aria-checked={type === option.value}
+                                onClick={() => setType(option.value)}
+                                className={`relative z-10 h-7 rounded-md text-xs font-semibold transition-colors duration-300
+                                    ${type === option.value ? "text-white" : "text-text/55 hover:text-text"}`}
+                            >
+                                {option.label}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+
+                {/* Moneda */}
+                <div>
+                    <FieldLabel>Moneda</FieldLabel>
+                    {coin ? (
+                        <div className="flex animate-fade items-center gap-3 rounded-xl bg-secondary/40 px-3.5 py-2.5">
+                            {coin.logo
+                                ? <img src={coin.logo} alt="" className="h-8 w-8 shrink-0 rounded-full" />
+                                : <span className="h-8 w-8 shrink-0 rounded-full bg-secondary" />}
+                            <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-semibold leading-tight">{coin.name}</p>
+                                <p className="text-xs uppercase text-text/50">
+                                    {coin.symbol}
+                                    {currentPrice !== null && <span className="normal-case"> · {formatPrice(currentPrice)}</span>}
+                                </p>
+                            </div>
+                            {!isEditing && (
+                                <button
+                                    type="button"
+                                    onClick={() => setCoin(null)}
+                                    className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
+                                >
+                                    Cambiar
+                                </button>
+                            )}
+                        </div>
+                    ) : (
+                        <div>
+                            <label className="flex items-center gap-3 rounded-xl bg-secondary/40 px-3.5 py-2.5 transition-colors focus-within:bg-secondary/60">
+                                <HiMagnifyingGlass className="h-4 w-4 shrink-0 text-text/40" />
+                                <input
+                                    type="text"
+                                    value={search}
+                                    onChange={(e) => setSearch(e.target.value)}
+                                    placeholder="Busca por símbolo (BTC, ETH…)"
+                                    aria-label="Buscar moneda"
+                                    autoFocus
+                                    className="w-full bg-transparent text-sm font-medium outline-none placeholder:text-text/35"
+                                />
+                                {search && (
+                                    <button type="button" onClick={() => setSearch("")} aria-label="Limpiar búsqueda" className="text-text/40 hover:text-text">
+                                        <HiXMark className="h-4 w-4" />
+                                    </button>
+                                )}
+                            </label>
+
+                            {/* Resultados integrados (no flotantes), con altura limitada */}
+                            {term.length >= 2 && (
+                                <div className="mt-1.5 max-h-44 overflow-y-auto rounded-xl border border-secondary/70">
+                                    {searching && !results ? (
+                                        <Loading size="sm" label="Buscando monedas…" />
+                                    ) : results && results.length > 0 ? (
+                                        <ul className="divide-y divide-secondary/60">
+                                            {results.map((result) => (
+                                                <li key={result.id}>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setCoin(result);
+                                                            if (!price && result.quotes?.USD.price) setPrice(String(result.quotes.USD.price));
+                                                        }}
+                                                        className="flex w-full items-center gap-3 px-3.5 py-2 text-left transition-colors hover:bg-secondary/50"
+                                                    >
+                                                        {result.logo
+                                                            ? <img src={result.logo} alt="" className="h-7 w-7 shrink-0 rounded-full" />
+                                                            : <span className="h-7 w-7 shrink-0 rounded-full bg-secondary" />}
+                                                        <div className="min-w-0 flex-1">
+                                                            <p className="truncate text-sm font-semibold leading-tight">{result.name}</p>
+                                                            <p className="text-xs uppercase text-text/50">{result.symbol}</p>
+                                                        </div>
+                                                        <div className="text-right">
+                                                            <p className="text-sm font-semibold tabular-nums">{formatPrice(result.quotes?.USD.price)}</p>
+                                                            <ChangeText value={result.quotes?.USD.percent_change_24h} />
+                                                        </div>
+                                                    </button>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    ) : (
+                                        <p className="px-4 py-4 text-center text-xs text-text/50">No hay monedas con ese símbolo.</p>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    )}
+                    {showError("coin") && <p className="mt-1 animate-fade text-xs text-negative">{errors.coin}</p>}
+                </div>
+
+                {/* Cantidad y precio (los atajos van junto a la etiqueta para no añadir líneas) */}
+                <div className="grid grid-cols-2 gap-3">
+                    <div className="min-w-0">
+                        <FieldLabel
+                            htmlFor="tx-amount"
+                            action={type === "sell" && coin && holdings > 0 && (
+                                <button type="button" onClick={() => setAmount(String(holdings))} className={shortcutClass} title={`Disponible: ${formatAmount(holdings)}`}>
+                                    Todo
+                                </button>
+                            )}
+                        >
+                            Cantidad {coin && <span className="uppercase">({coin.symbol})</span>}
+                        </FieldLabel>
+                        <input
+                            id="tx-amount"
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="any"
+                            value={amount}
+                            onChange={(e) => setAmount(e.target.value)}
+                            placeholder="0"
+                            className={fieldClass}
+                        />
+                        {showError("amount") && <p className="mt-1 animate-fade text-xs text-negative">{errors.amount}</p>}
+                    </div>
+
+                    <div className="min-w-0">
+                        <FieldLabel
+                            htmlFor="tx-price"
+                            action={currentPrice !== null && (
+                                <button type="button" onClick={() => setPrice(String(currentPrice))} className={shortcutClass}>
+                                    Actual
+                                </button>
+                            )}
+                        >
+                            Precio ($)
+                        </FieldLabel>
+                        <input
+                            id="tx-price"
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            step="any"
+                            value={price}
+                            onChange={(e) => setPrice(e.target.value)}
+                            placeholder="0.00"
+                            className={fieldClass}
+                        />
+                        {showError("price") && <p className="mt-1 animate-fade text-xs text-negative">{errors.price}</p>}
+                    </div>
+                </div>
+
+                {/* Fecha y total en la misma fila */}
+                <div className="grid grid-cols-2 gap-3">
+                    <div className="min-w-0">
+                        <FieldLabel htmlFor="tx-date">Fecha</FieldLabel>
+                        {/* Calendario propio (no el del sistema operativo) */}
+                        <DatePicker id="tx-date" value={date} max={today()} onChange={setDate} className={fieldClass} />
+                        {showError("date") && <p className="mt-1 animate-fade text-xs text-negative">{errors.date}</p>}
+                    </div>
+
+                    <div className="min-w-0">
+                        <FieldLabel>{type === "buy" ? "Total invertido" : "Total recibido"}</FieldLabel>
+                        <p
+                            className={`truncate rounded-xl border border-secondary/70 px-3.5 py-2.5 text-sm font-black tabular-nums
+                                ${total ? (type === "buy" ? "text-text" : "text-positive") : "text-text/30"}`}
+                        >
+                            {/* El total «cuenta» hasta el nuevo valor al cambiar cantidad o precio */}
+                            <AnimatedNumber value={total} format={(v) => (v ? formatPrice(v) : "$0.00")} duration={300} />
+                        </p>
+                    </div>
+                </div>
+
+                {/* En ventas: cantidad disponible (sin errores ya se ve el atajo «Todo») */}
+                {type === "sell" && coin && (
+                    <p className="text-xs text-text/45">
+                        Disponible: <span className="font-semibold tabular-nums text-text/70">{formatAmount(holdings)} {coin.symbol}</span>
+                    </p>
+                )}
+            </form>
+        </Modal>
     );
 }

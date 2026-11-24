@@ -1,83 +1,94 @@
-import { useContext } from 'react';
-import { Link } from "react-router-dom";
-import { FaHome, FaRegStar, FaSearch, FaWallet } from "react-icons/fa";
-import { AiOutlineLineChart } from "react-icons/ai";
-import { BiSolidCategory } from "react-icons/bi";
-import { FiMoon, FiSun } from "react-icons/fi";
-import { ThemeContext } from "../../ThemeContext";
-import RouteLink from "./RouteLink";
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import SearchButton from './SearchButton';
+import { NAV_ROUTES } from './routes';
+import { useActiveIndicator, useActiveRoute } from './useActiveIndicator';
+import { useSearchShortcut } from './useSearchShortcut';
 
-// Definición de tipos para las rutas
-interface RouteItem {
-  href: string;
-  icon: JSX.Element;
-  text: string;
+/** true cuando ya no estamos arriba del todo → la cabecera muestra fondo y borde. */
+function useScrolled(threshold = 8) {
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      setScrolled(window.scrollY > threshold);
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      cancelAnimationFrame(frame);
+    };
+  }, [threshold]);
+
+  return scrolled;
 }
 
-const routes: RouteItem[] = [
-  { href: '/', icon: <FaHome />, text: 'Home' },
-  { href: '/global-metrics', icon: <AiOutlineLineChart />, text: 'Métricas' },
-  { href: '/portfolio', icon: <FaWallet />, text: 'Cartera' },
-  { href: '/categories', icon: <BiSolidCategory />, text: 'Categorías' },
-  { href: '/watchlist', icon: <FaRegStar />, text: 'Watchlist' },
-  { href: '/search', icon: <FaSearch />, text: 'Buscar' },
-];
-
 export default function Navbar() {
-  const themeContext = useContext(ThemeContext);
-
-  if (!themeContext) {
-    throw new Error('ThemeContext debe ser usado dentro de un ThemeProvider');
-  }
-
-  const { theme, toggleTheme } = themeContext;
+  const scrolled = useScrolled();
+  const activeIndex = useActiveRoute(NAV_ROUTES);
+  const { containerRef, setItemRef, style, ready } = useActiveIndicator(activeIndex);
+  useSearchShortcut();
 
   return (
-    <header 
-      className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[95%] max-w-7xl 
-      rounded-2xl border transition-all duration-300
-      ${theme === "dark" 
-        ? "bg-[#111212]/80 border-white/10" 
-        : "bg-white/70 border-black/5"} 
-      backdrop-blur-md shadow-lg px-6 py-3`}
+    // Solo desde md: en móvil la navegación vive en la barra inferior (con el logo) y no hace falta cabecera
+    <header
+      className={`sticky top-0 z-50 hidden w-full border-b backdrop-blur-xl backdrop-saturate-150 md:block
+        transition-[background-color,border-color,box-shadow] duration-300
+        ${scrolled
+          ? 'border-secondary bg-background/80 shadow-[0_1px_12px_-6px_rgb(0_0_0/0.15)]'
+          : 'border-transparent bg-background/0'}`}
     >
-      <div className="flex items-center justify-between">
-        
-        {/* Logo Section */}
-        <div className="flex items-center gap-8">
-          <Link to='/' className="transition-transform hover:scale-105 active:scale-95">
-            <img
-              src={theme === 'dark' ? "/coinmarketcap_2.svg" : "/coinmarketcap_1.svg"}
-              alt="Logo"
-              className="h-7 w-auto"
-            />
-          </Link>
+      {/* logo | navegación centrada | acciones */}
+      <div className="page-container grid h-16 grid-cols-[1fr_auto_1fr] items-center gap-4">
+        <Link to="/" aria-label="Inicio" className="shrink-0 justify-self-start transition-opacity hover:opacity-80">
+          <img src="/coinmarketcap_2.svg" alt="CoinMarketCap" className="h-7 w-auto" />
+        </Link>
 
-          {/* Desktop Navigation */}
-          <nav className="hidden lg:flex items-center gap-2">
-            {routes.map((route) => (
-              <RouteLink 
-                key={route.href} 
-                href={route.href} 
-                icon={route.icon} 
-                text={route.text} 
-              />
-            ))}
-          </nav>
-        </div>
+        {/* Navegación de escritorio/tablet: iconos en md, iconos + texto en lg */}
+        <nav
+          ref={containerRef}
+          aria-label="Principal"
+          className="relative flex items-center gap-0.5 rounded-full bg-secondary/30 p-1"
+        >
+          <span
+            aria-hidden
+            className={`absolute inset-y-1 rounded-full bg-background shadow-sm
+              ${ready ? 'transition-[left,width,opacity] duration-300 ease-smooth' : ''}`}
+            style={{ left: style.left, width: style.width, opacity: style.visible ? 1 : 0 }}
+          />
+          {NAV_ROUTES.map((route, i) => {
+            const isActive = i === activeIndex;
+            return (
+              <Link
+                key={route.href}
+                ref={setItemRef(i)}
+                to={route.href}
+                title={route.text}
+                aria-current={isActive ? 'page' : undefined}
+                className={`relative z-10 flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-medium
+                  transition-colors duration-200 lg:px-3.5
+                  ${isActive ? 'text-text' : 'text-text/55 hover:text-text'}`}
+              >
+                <span className={`text-base transition-colors duration-200 ${isActive ? 'text-primary' : ''}`}>
+                  {isActive ? route.activeIcon ?? route.icon : route.icon}
+                </span>
+                <span className="hidden lg:inline">{route.text}</span>
+              </Link>
+            );
+          })}
+        </nav>
 
-        {/* Actions Section */}
-        <div className="flex items-center gap-4">
-          <button
-            onClick={toggleTheme}
-            className={`p-2.5 rounded-xl transition-all duration-300 
-            ${theme === 'dark' 
-              ? 'bg-white/5 hover:bg-white/10 text-yellow-400' 
-              : 'bg-black/5 hover:bg-black/10 text-indigo-600'}`}
-            aria-label="Toggle Theme"
-          >
-            {theme === 'dark' ? <FiSun size={18} /> : <FiMoon size={18} />}
-          </button>
+        <div className="flex shrink-0 items-center gap-1 justify-self-end">
+          <div className="hidden lg:block"><SearchButton variant="field" /></div>
+          {/* Tablet: solo la lupa */}
+          <div className="lg:hidden"><SearchButton variant="icon" /></div>
         </div>
       </div>
     </header>

@@ -1,31 +1,36 @@
-import { BrowserRouter } from 'react-router-dom';
+import { useLayoutEffect } from 'react';
+import { BrowserRouter, useLocation } from 'react-router-dom';
 import AppRoutes from './Routes';
 import Navbar from './components/Navbar/Navbar';
 import NavMobile from './components/Navbar/NavMobile';
 
+function AnimatedRoutes() {
+    const { pathname } = useLocation();
+
+    // Al cambiar de página, empezar arriba sin animar el scroll
+    useLayoutEffect(() => {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+    }, [pathname]);
+
+    return (
+        <div key={pathname} className="animate-fade-in">
+            <AppRoutes />
+        </div>
+    );
+}
+
 export default function App() {
     return (
         <BrowserRouter>
-            {/* Contenedor principal sin flex-col para evitar conflictos con fixed */}
             <div className="min-h-[100dvh] bg-background text-text">
-                
                 <Navbar />
 
-                <main className="
-                    /* Espaciado para Desktop: Navbar (80px aprox) */
-                    pt-24 md:pt-28 
-                    /* Espaciado para Móvil: NavMobile flotante (90px aprox) */
-                    pb-28 md:pb-8 
-                    /* Padding lateral */
-                    px-4 md:px-12 
-                    /* Centrado del contenido máximo */
-                    max-w-[1600px] mx-auto
-                ">
-                    <AppRoutes />
+                {/* Móvil: sin cabecera, así que arriba se respeta el área segura; abajo, hueco para la barra inferior */}
+                <main className="page-container pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))] md:pb-16 md:pt-8">
+                    <AnimatedRoutes />
                 </main>
 
                 <NavMobile />
-                
             </div>
         </BrowserRouter>
     );

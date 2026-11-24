@@ -1,3 +1,4 @@
+import { HiMagnifyingGlass } from 'react-icons/hi2';
 import React, { useState } from 'react';
 import { FaSearch } from 'react-icons/fa';
 import { useMutation } from '@tanstack/react-query';
@@ -5,8 +6,10 @@ import { searchCoins } from '../api/coins';
 import Loading from '../components/Loading';
 import { SearchItemsType } from '../types';
 import { useNavigate } from 'react-router-dom';
-import { cutFirst8Digits, formatNumber } from '../utils';
+import { cutFirst8Digits } from '../utils';
 import { HiOutlineSearch } from 'react-icons/hi';
+import PageHeader from '../components/PageHeader';
+import { ChangeText } from '../components/table/TableParts';
 
 export default function Search() {
     const [searchText, setSearchText] = React.useState('');
@@ -46,36 +49,35 @@ export default function Search() {
     };
 
     return (
-        <div className='flex flex-col md:flex-row gap-6'>        
-            {/* Panel Izquierdo / Barra de Búsqueda */}
-            <div className='space-y-4 md:px-2 md:w-80 md:min-w-80'>
-                <div>
-                    <p className='font-bold text-2xl tracking-tight'>Buscar</p>
-                    <p className='text-xs opacity-60 font-medium mt-0.5'>Encuentra criptomonedas y tokens.</p>
-                </div>
-                
-                <div className='relative flex items-center bg-secondary/20 rounded-2xl px-4 py-3 border-none outline-none ring-0 focus-within:ring-1 focus-within:ring-primary/50 transition-colors'>
-                    <FaSearch className="w-4 h-4 opacity-40 mr-3" />
-                    <input
-                        type="text"
-                        value={searchText}
-                        onChange={handleSearchChange} 
-                        placeholder="Escribe para buscar..."
-                        className="w-full text-sm focus:outline-none bg-transparent font-medium border-none ring-0 outline-none placeholder:text-secondary-foreground/40"
-                    />
-                </div>
+        <div className='space-y-6'>
+            <PageHeader
+                icon={<HiMagnifyingGlass />}
+                eyebrow="Explorar"
+                title="Buscar"
+                description="Encuentra criptomonedas y tokens."
+            />
+
+            <div className='relative flex items-center rounded-2xl bg-secondary/40 px-4 py-3 transition-colors focus-within:bg-secondary/60'>
+                <FaSearch className="mr-3 h-4 w-4 shrink-0 text-text/40" />
+                <input
+                    type="text"
+                    value={searchText}
+                    onChange={handleSearchChange}
+                    placeholder="Escribe para buscar…"
+                    aria-label="Buscar criptomonedas"
+                    autoFocus
+                    className="w-full bg-transparent text-sm font-medium outline-none placeholder:text-text/40"
+                />
             </div>
 
-            {/* Panel Derecho / Resultados */}
+            {/* Resultados */}
             <div className='w-full'>
                 {mutation.isPending && (
-                    <div className='py-12 flex justify-center'>
-                        <Loading />
-                    </div>
+                    <Loading label="Buscando…" />
                 )}
 
                 {!mutation.isPending && results && results.length > 0 && (
-                    <div className='overflow-x-auto'>
+                    <div className='overflow-x-auto overflow-y-hidden'>
                         <table className='w-full border-collapse border-none'>
                             <thead>
                                 <tr className='text-xs uppercase tracking-wider opacity-50 border-none'>
@@ -89,7 +91,6 @@ export default function Search() {
                             <tbody className='border-none'>
                                 {results.map((result) => {
                                     const percent24h = result.quotes?.USD?.percent_change_24h;
-                                    const isPositive = percent24h !== undefined && percent24h > 0;
 
                                     return (
                                         <tr 
@@ -115,8 +116,8 @@ export default function Search() {
                                                 {result.quotes?.USD?.price ? `$${cutFirst8Digits(result.quotes?.USD?.price)}` : 'N/A'}
                                             </td>
                                             
-                                            <td className={`py-4 px-4 md:px-5 text-right md:text-left font-bold text-xs border-none ${isPositive ? 'text-positive' : 'text-negative'}`}>
-                                                {percent24h !== undefined ? `${formatNumber(percent24h.toFixed(2))}%` : '0.00%'}
+                                            <td className='py-4 px-4 md:px-5 text-right md:text-left border-none'>
+                                                <ChangeText value={percent24h} />
                                             </td>
                                             
                                             <td className='py-4 px-4 md:px-5 hidden md:table-cell text-xs opacity-70 font-medium border-none'>
@@ -131,7 +132,7 @@ export default function Search() {
                 )}
 
                 {results && results.length === 0 && !mutation.isPending && searchText.length >= 2 && (
-                    <div className="flex flex-col items-center justify-center p-12 text-center rounded-3xl bg-secondary/10 space-y-3 my-6 border-none">
+                    <div className="flex flex-col items-center justify-center p-12 text-center rounded-3xl bg-secondary/10 space-y-3 border-none">
                         <div className="w-14 h-14 rounded-2xl bg-secondary/30 flex items-center justify-center text-primary shadow-sm">
                             <HiOutlineSearch className="w-7 h-7 opacity-70" />
                         </div>
@@ -143,7 +144,7 @@ export default function Search() {
                 )}
 
                 {searchText.length < 2 && !mutation.isPending && (
-                    <div className="flex flex-col items-center justify-center p-16 text-center rounded-3xl bg-secondary/10 space-y-3 my-6 border-none">
+                    <div className="flex flex-col items-center justify-center p-16 text-center rounded-3xl bg-secondary/10 space-y-3 border-none">
                         <div className="w-14 h-14 rounded-2xl bg-secondary/30 flex items-center justify-center text-primary shadow-sm">
                             <HiOutlineSearch className="w-7 h-7 opacity-70" />
                         </div>
