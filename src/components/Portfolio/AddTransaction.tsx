@@ -1,8 +1,8 @@
-import { ReactNode, useEffect, useMemo, useState } from "react";
+import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { v4 as uuidv4 } from "uuid";
 import { HiMagnifyingGlass, HiOutlineTrash, HiXMark } from "react-icons/hi2";
-import { searchCoins } from "../../api/coins";
+import { preloadSearchIndex, searchCoins } from "../../api/coins";
 import { SearchItemType } from "../../types";
 import { Transaction, useTransactionStore } from "../../store/transactions";
 import { formatPrice } from "../../utils";
@@ -10,7 +10,6 @@ import Modal from "../ui/Modal";
 import DatePicker from "../ui/DatePicker";
 import AnimatedNumber from "../ui/AnimatedNumber";
 import Loading from "../Loading";
-import { ChangeText } from "../table/TableParts";
 
 type TradeType = "buy" | "sell";
 
@@ -75,11 +74,17 @@ export default function AddTransaction({ isOpen, onClose, onConfirm, transaction
     const [type, setType] = useState<TradeType>("buy");
     const [coin, setCoin] = useState<SearchItemType | null>(null);
     const [search, setSearch] = useState("");
+    // Desplegable de resultados: se cierra al pulsar fuera o con Esc, y se reabre al tocar el buscador
+    const [showResults, setShowResults] = useState(true);
+    const searchRef = useRef<HTMLDivElement>(null);
     const [amount, setAmount] = useState("");
     const [price, setPrice] = useState("");
     const [date, setDate] = useState(today());
     const [submitted, setSubmitted] = useState(false);
     const [confirmDelete, setConfirmDelete] = useState(false);
+
+    // Precargar el índice de búsqueda al abrir el formulario (la primera búsqueda será instantánea)
+    useEffect(() => { if (isOpen) preloadSearchIndex(); }, [isOpen]);
 
     // Al abrir: cargar la transacción a editar, o dejar el formulario limpio (con la moneda sugerida, si la hay)
     useEffect(() => {
@@ -90,15 +95,26 @@ export default function AddTransaction({ isOpen, onClose, onConfirm, transaction
         setPrice(transaction ? String(transaction.price) : defaultCoin?.quotes?.USD.price ? String(defaultCoin.quotes.USD.price) : "");
         setDate(transaction?.date ?? today());
         setSearch("");
+        setShowResults(true);
         setSubmitted(false);
         setConfirmDelete(false);
     }, [isOpen, transaction, defaultCoin]);
+
+    // Cerrar el desplegable de resultados al pulsar fuera del buscador
+    useEffect(() => {
+        if (!showResults) return;
+        const onPointerDown = (e: PointerEvent) => {
+            if (!searchRef.current?.contains(e.target as Node)) setShowResults(false);
+        };
+        document.addEventListener("pointerdown", onPointerDown);
+        return () => document.removeEventListener("pointerdown", onPointerDown);
+    }, [showResults]);
 
     // Búsqueda de monedas (con retardo y caché)
     const term = useDebounced(search.trim());
     const { data: results, isFetching: searching } = useQuery({
         queryKey: ["coin-search", term.toLowerCase()],
-        queryFn: () => searchCoins(term),
+        queryFn: ({ signal }) => searchCoins(term, signal),
         enabled: isOpen && !coin && term.length >= 2,
         staleTime: 60_000,
     });
@@ -240,7 +256,7 @@ export default function AddTransaction({ isOpen, onClose, onConfirm, transaction
                     {coin ? (
                         <div className="flex animate-fade items-center gap-3 rounded-xl bg-secondary/40 px-3.5 py-2.5">
                             {coin.logo
-                                ? <img src={coin.logo} alt="" className="h-8 w-8 shrink-0 rounded-full" />
+                                ? <img decoding="async" src={coin.logo} alt="" className="h-8 w-8 shrink-0 rounded-full" />
                                 : <span className="h-8 w-8 shrink-0 rounded-full bg-secondary" />}
                             <div className="min-w-0 flex-1">
                                 <p className="truncate text-sm font-semibold leading-tight">{coin.name}</p>
@@ -260,15 +276,25 @@ export default function AddTransaction({ isOpen, onClose, onConfirm, transaction
                             )}
                         </div>
                     ) : (
-                        <div>
+                        <div ref={searchRef} className="relative">
                             <label className="flex items-center gap-3 rounded-xl bg-secondary/40 px-3.5 py-2.5 transition-colors focus-within:bg-secondary/60">
                                 <HiMagnifyingGlass className="h-4 w-4 shrink-0 text-text/40" />
                                 <input
                                     type="text"
                                     value={search}
-                                    onChange={(e) => setSearch(e.target.value)}
+                                    onChange={(e) => { setSearch(e.target.value); setShowResults(true); }}
+                                    onFocus={() => setShowResults(true)}
+                                    onKeyDown={(e) => {
+                                        // Esc cierra solo el desplegable (no la ventana)
+                                        if (e.key === "Escape" && showResults && term.length >= 2) {
+                                            e.stopPropagation();
+                                            e.nativeEvent.stopImmediatePropagation();
+                                            setShowResults(false);
+                                        }
+                                    }}
                                     placeholder="Busca por símbolo (BTC, ETH…)"
                                     aria-label="Buscar moneda"
+                                    aria-expanded={showResults && term.length >= 2}
                                     autoFocus
                                     className="w-full bg-transparent text-sm font-medium outline-none placeholder:text-text/35"
                                 />
@@ -279,9 +305,9 @@ export default function AddTransaction({ isOpen, onClose, onConfirm, transaction
                                 )}
                             </label>
 
-                            {/* Resultados integrados (no flotantes), con altura limitada */}
-                            {term.length >= 2 && (
-                                <div className="mt-1.5 max-h-44 overflow-y-auto rounded-xl border border-secondary/70">
+                            {/* Resultados: desplegable flotante sobre el resto del formulario (no empuja nada hacia abajo) */}
+                            {showResults && term.length >= 2 && (
+                                <div className="absolute inset-x-0 top-full z-20 mt-1.5 max-h-72 animate-fade overflow-y-auto overscroll-contain rounded-xl border border-secondary bg-background shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7)]">
                                     {searching && !results ? (
                                         <Loading size="sm" label="Buscando monedas…" />
                                     ) : results && results.length > 0 ? (
@@ -297,15 +323,11 @@ export default function AddTransaction({ isOpen, onClose, onConfirm, transaction
                                                         className="flex w-full items-center gap-3 px-3.5 py-2 text-left transition-colors hover:bg-secondary/50"
                                                     >
                                                         {result.logo
-                                                            ? <img src={result.logo} alt="" className="h-7 w-7 shrink-0 rounded-full" />
+                                                            ? <img decoding="async" src={result.logo} alt="" className="h-7 w-7 shrink-0 rounded-full" />
                                                             : <span className="h-7 w-7 shrink-0 rounded-full bg-secondary" />}
                                                         <div className="min-w-0 flex-1">
                                                             <p className="truncate text-sm font-semibold leading-tight">{result.name}</p>
                                                             <p className="text-xs uppercase text-text/50">{result.symbol}</p>
-                                                        </div>
-                                                        <div className="text-right">
-                                                            <p className="text-sm font-semibold tabular-nums">{formatPrice(result.quotes?.USD.price)}</p>
-                                                            <ChangeText value={result.quotes?.USD.percent_change_24h} />
                                                         </div>
                                                     </button>
                                                 </li>

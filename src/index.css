@@ -32,6 +32,8 @@ html, body {
 
 html {
   scroll-behavior: smooth;
+  /* Hueco de la barra de scroll siempre reservado: el ancho no cambia entre páginas cortas y largas */
+  scrollbar-gutter: stable;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -99,6 +101,11 @@ textarea:focus-visible {
 @layer components {
   .page-container {
     @apply mx-auto w-full max-w-6xl px-4 md:px-8;
+  }
+
+  /* Separación vertical entre los bloques de una página: la misma en todas */
+  .page-stack {
+    @apply space-y-6 md:space-y-8;
   }
 }
 

@@ -53,7 +53,7 @@ function MoversCard({ title, icon, tone, coins }: {
                                 className="flex items-center gap-3 rounded-xl px-2 py-2.5 transition-colors hover:bg-secondary/50"
                             >
                                 {coin.logo
-                                    ? <img src={coin.logo} alt="" loading="lazy" className="h-8 w-8 shrink-0 rounded-full" />
+                                    ? <img decoding="async" src={coin.logo} alt="" loading="lazy" className="h-8 w-8 shrink-0 rounded-full" />
                                     : <span className="h-8 w-8 shrink-0 rounded-full bg-secondary" />}
                                 <div className="min-w-0 flex-1">
                                     <p className="truncate text-sm font-semibold leading-tight">{coin.name}</p>

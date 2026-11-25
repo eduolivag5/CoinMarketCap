@@ -154,5 +154,8 @@ export function logoSrcSet(url: string) {
 
 /** Importe en dólares con signo: «+$12.30», «−$4.10» (el signo menos tipográfico, no «$-4.10»). */
 export function formatSignedUsd(value: number) {
-  return `${value > 0 ? "+" : value < 0 ? "−" : ""}${formatPrice(Math.abs(value))}`;
+  // Ganancias/pérdidas: siempre 2 decimales (formatPrice usaría hasta 6 cifras por debajo de 1 $)
+  const rounded = Math.round(value * 100) / 100;
+  const amount = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(rounded));
+  return `${rounded > 0 ? "+" : rounded < 0 ? "−" : ""}$${amount}`;
 }

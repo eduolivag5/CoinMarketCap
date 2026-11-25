@@ -33,13 +33,13 @@ function useScrolled(threshold = 8) {
 export default function Navbar() {
   const scrolled = useScrolled();
   const activeIndex = useActiveRoute(NAV_ROUTES);
-  const { containerRef, setItemRef, style, ready } = useActiveIndicator(activeIndex);
+  const { containerRef, setItemRef, indicatorStyle, indicatorTransition } = useActiveIndicator(activeIndex);
   useSearchShortcut();
 
   return (
     // Solo desde md: en móvil la navegación vive en la barra inferior (con el logo) y no hace falta cabecera
     <header
-      className={`sticky top-0 z-50 hidden w-full border-b backdrop-blur-xl backdrop-saturate-150 md:block
+      className={`sticky top-0 z-50 hidden w-full transform-gpu border-b backdrop-blur-md backdrop-saturate-150 md:block
         transition-[background-color,border-color,box-shadow] duration-300
         ${scrolled
           ? 'border-secondary bg-background/80 shadow-[0_1px_12px_-6px_rgb(0_0_0/0.15)]'
@@ -48,7 +48,7 @@ export default function Navbar() {
       {/* logo | navegación centrada | acciones */}
       <div className="page-container grid h-16 grid-cols-[1fr_auto_1fr] items-center gap-4">
         <Link to="/" aria-label="Inicio" className="shrink-0 justify-self-start transition-opacity hover:opacity-80">
-          <img src="/coinmarketcap_2.svg" alt="CoinMarketCap" className="h-7 w-auto" />
+          <img decoding="async" src="/coinmarketcap_2.svg" alt="CoinMarketCap" className="h-7 w-auto" />
         </Link>
 
         {/* Navegación de escritorio/tablet: iconos en md, iconos + texto en lg */}
@@ -59,9 +59,8 @@ export default function Navbar() {
         >
           <span
             aria-hidden
-            className={`absolute inset-y-1 rounded-full bg-background shadow-sm
-              ${ready ? 'transition-[left,width,opacity] duration-300 ease-smooth' : ''}`}
-            style={{ left: style.left, width: style.width, opacity: style.visible ? 1 : 0 }}
+            className={`absolute inset-y-1 left-0 rounded-full bg-background shadow-sm ${indicatorTransition}`}
+            style={indicatorStyle}
           />
           {NAV_ROUTES.map((route, i) => {
             const isActive = i === activeIndex;

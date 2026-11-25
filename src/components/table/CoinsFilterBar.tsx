@@ -21,7 +21,7 @@ const TREND_ICONS: Record<Trend, { icon: ReactNode; color: string }> = {
 
 export default function CoinsFilterBar({ filters, onChange, trendCounts }: CoinsFilterBarProps) {
     const activeIndex = TREND_OPTIONS.findIndex((o) => o.value === filters.trend);
-    const { containerRef, setItemRef, style, ready } = useActiveIndicator(activeIndex);
+    const { containerRef, setItemRef, indicatorStyle, indicatorTransition } = useActiveIndicator(activeIndex);
 
     const favoritesOnly = filters.trend === "watchlist";
 
@@ -62,9 +62,8 @@ export default function CoinsFilterBar({ filters, onChange, trendCounts }: Coins
             >
                 <span
                     aria-hidden
-                    className={`absolute inset-y-1 rounded-xl bg-background shadow-sm
-                        ${ready ? "transition-[left,width] duration-300 ease-smooth" : ""}`}
-                    style={{ left: style.left, width: style.width, opacity: style.visible ? 1 : 0 }}
+                    className={`absolute inset-y-1 left-0 rounded-xl bg-background shadow-sm ${indicatorTransition}`}
+                    style={indicatorStyle}
                 />
                 {TREND_OPTIONS.map((option, i) => {
                     const active = option.value === filters.trend;

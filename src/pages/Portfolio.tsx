@@ -2,20 +2,21 @@ import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { HiArrowsRightLeft, HiOutlineWallet, HiPlus, HiWallet } from "react-icons/hi2";
 import PageHeader from "../components/PageHeader";
-import PortfolioSummary from "../components/Portfolio/PortfolioSummary";
+import PortfolioSummary, { PortfolioAllocation } from "../components/Portfolio/PortfolioSummary";
 import PortfolioTable from "../components/Portfolio/PortfolioTable";
 import AddTransaction from "../components/Portfolio/AddTransaction";
+import UpdatingIndicator from "../components/ui/UpdatingIndicator";
 import { usePortfolio } from "../hooks/usePortfolio";
 
 export default function Portfolio() {
-    const { positions, totals, hasTransactions } = usePortfolio();
+    const { positions, totals, hasTransactions, isUpdating } = usePortfolio();
 
     const [formOpen, setFormOpen] = useState(false);
     const closeForm = useCallback(() => setFormOpen(false), []);
     const openForm = () => setFormOpen(true);
 
     return (
-        <div className="space-y-6 md:space-y-8">
+        <div className="page-stack">
             <PageHeader
                 icon={<HiWallet />}
                 eyebrow="Gestión de activos"
@@ -67,14 +68,30 @@ export default function Portfolio() {
                     </button>
                 </div>
             ) : (
-                <>
-                    <PortfolioSummary positions={positions} totals={totals} />
+                /*
+                 * Siempre: resumen → reparto → activos (los activos, lo último).
+                 * En escritorio, resumen y reparto lado a lado, y los activos debajo a todo el ancho.
+                 */
+                <div className="grid gap-x-12 gap-y-6 md:gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)] lg:items-center">
+                    <PortfolioSummary totals={totals} />
 
-                    <section aria-labelledby="positions-title" className="space-y-3">
-                        <h2 id="positions-title" className="text-lg font-bold tracking-tight">Activos</h2>
+                    <section aria-labelledby="allocation-title" className="min-w-0 space-y-3">
+                        <h2 id="allocation-title" className="text-lg font-bold tracking-tight lg:text-xs lg:font-normal lg:tracking-normal lg:text-text/50">Reparto</h2>
+                        <PortfolioAllocation positions={positions} />
+                    </section>
+
+                    <section aria-labelledby="positions-title" className="min-w-0 space-y-3 lg:col-span-2">
+                        <div className="flex items-center justify-between gap-4">
+                            <h2 id="positions-title" className="flex items-baseline gap-2 text-lg font-bold tracking-tight">
+                                Activos
+                                <span className="text-sm font-medium tabular-nums text-text/40">{positions.length}</span>
+                            </h2>
+                            {/* Precios en vivo cada 2 min, como en Home */}
+                            <UpdatingIndicator active={isUpdating} />
+                        </div>
                         <PortfolioTable positions={positions} />
                     </section>
-                </>
+                </div>
             )}
 
             <AddTransaction isOpen={formOpen} onClose={closeForm} />

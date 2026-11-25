@@ -68,7 +68,7 @@ export default function Transactions() {
     };
 
     return (
-        <div className='space-y-6 md:space-y-8'>
+        <div className='page-stack'>
             <PageHeader
                 icon={<HiArrowsRightLeft />}
                 eyebrow="Cartera"
@@ -105,7 +105,7 @@ export default function Transactions() {
                         className="group flex items-center gap-2 rounded-full bg-secondary/50 py-1 pl-1 pr-2.5 text-xs font-semibold transition-colors hover:bg-secondary"
                         aria-label={`Quitar filtro de ${filterCoin.name}`}
                     >
-                        {filterCoin.logo && <img src={filterCoin.logo} alt="" className="h-5 w-5 rounded-full" />}
+                        {filterCoin.logo && <img decoding="async" src={filterCoin.logo} alt="" className="h-5 w-5 rounded-full" />}
                         {filterCoin.name}
                         <HiXMark className="h-3.5 w-3.5 text-text/50 transition-colors group-hover:text-text" />
                     </Link>

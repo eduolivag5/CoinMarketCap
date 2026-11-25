@@ -18,7 +18,7 @@ export default function Watchlist() {
     });
 
     return (
-        <div className='space-y-6'>
+        <div className='page-stack'>
             <PageHeader
                 icon={<HiStar />}
                 eyebrow="Favoritos"

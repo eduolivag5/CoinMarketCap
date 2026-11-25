@@ -33,7 +33,7 @@ export default function CategoryDetails() {
     ], [hasAbout]);
 
     return (
-        <div className='space-y-6 md:space-y-8'>
+        <div className='page-stack'>
             <PageHeader
                 icon={<HiSquares2X2 />}
                 eyebrow="Categoría"

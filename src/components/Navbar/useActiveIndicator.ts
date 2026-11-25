@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
 export interface NavRoute {
@@ -74,5 +74,17 @@ export function useActiveIndicator(activeIndex: number) {
     itemRefs.current[index] = el;
   };
 
-  return { containerRef, setItemRef, style, ready };
+  /**
+   * Estilo listo para la píldora: la posición se anima con `transform` (en la GPU, sin recalcular la página)
+   * y no con `left`. La píldora debe ir con `absolute left-0`.
+   */
+  const indicatorStyle: CSSProperties = {
+    transform: `translate3d(${style.left}px, 0, 0)`,
+    width: style.width,
+    opacity: style.visible ? 1 : 0,
+  };
+  /** Transición de la píldora (solo tras la primera medición, para que no «vuele» al cargar). */
+  const indicatorTransition = ready ? "transition-[transform,width,opacity] duration-300 ease-smooth will-change-transform" : "";
+
+  return { containerRef, setItemRef, style, ready, indicatorStyle, indicatorTransition };
 }

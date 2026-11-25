@@ -116,7 +116,8 @@ export default function CoinStats({ quote, year }: { quote: QuoteSchemaType; yea
                     {supplyProgress !== null && (
                         <>
                             <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-secondary/70">
-                                <div className="h-full rounded-full bg-primary transition-[width] duration-700 ease-smooth" style={{ width: `${supplyProgress}%` }} />
+                                {/* scaleX (GPU) en lugar de width */}
+                                <div className="h-full w-full origin-left rounded-full bg-primary transition-transform duration-700 ease-smooth" style={{ transform: `scaleX(${supplyProgress / 100})` }} />
                             </div>
                             <p className="mt-1.5 text-right text-[11px] tabular-nums text-text/45">
                                 {supplyProgress.toFixed(1)}% {max ? "del máximo" : "del total"}

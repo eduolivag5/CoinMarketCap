@@ -1,20 +1,34 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { HiArrowsRightLeft, HiOutlineTrash, HiPlus } from "react-icons/hi2";
 import type { Position } from "../../hooks/usePortfolio";
 import { useTransactionStore } from "../../store/transactions";
 import { formatPrice, formatSignedUsd } from "../../utils";
 import AddTransaction from "./AddTransaction";
+import SwipeableRow from "../ui/SwipeableRow";
 import { ChangeText, headRowClass, rowClass } from "../table/TableParts";
+import { FlashDirection, usePriceFlashes } from "../../hooks/usePriceFlashes";
 
 /** Cantidad exacta de monedas (sin abreviar). */
 const formatAmount = (value: number) => new Intl.NumberFormat("es-ES", { maximumFractionDigits: 8 }).format(value);
 const tone = (value: number | null) => (value === null || value === 0 ? "text-text/60" : value > 0 ? "text-positive" : "text-negative");
 
+/** Destello verde/rojo al cambiar el precio entre actualizaciones (igual que en Home). */
+const flashClass: Record<FlashDirection, string> = {
+    up: "bg-positive/15 text-positive",
+    down: "bg-negative/15 text-negative",
+};
+const flashBase = "-mr-1.5 inline-block rounded-lg px-1.5 py-0.5 tabular-nums transition-colors duration-700";
+
 /** Posiciones de la cartera, de mayor a menor valor. Pulsar una fila abre sus transacciones. */
 export default function PortfolioTable({ positions }: { positions: Position[] }) {
     const navigate = useNavigate();
     const { removeAllCoinTransactions } = useTransactionStore();
+
+    // Precios en vivo (cada 2 min): destello de 5 s en la fila cuya cotización ha cambiado.
+    // Solo cuentan las cotizaciones en vivo: al llegar la primera no debe destellar por compararla con el precio guardado
+    const priced = useMemo(() => positions.filter((p) => p.live).map((p) => ({ id: Number(p.coin.id), price: p.price })), [positions]);
+    const flashes = usePriceFlashes(priced, 5000);
 
     // Formulario para añadir una operación con la moneda de la fila ya elegida
     const [formOpen, setFormOpen] = useState(false);
@@ -31,9 +45,76 @@ export default function PortfolioTable({ positions }: { positions: Position[] })
 
     const actionButton = "grid h-8 w-8 place-items-center rounded-lg text-text/60 transition-colors hover:bg-secondary hover:text-text";
 
+    // Móvil/tablet: fila con las acciones a la vista (solo una a la vez)
+    const [swipedId, setSwipedId] = useState<number | null>(null);
+
+    const addFor = (coin: Position["coin"]) => {
+        setSwipedId(null);
+        setFormCoin(coin);
+        setFormOpen(true);
+    };
+
     return (
         <>
-            <div className="-mx-2 overflow-x-auto overflow-y-hidden md:mx-0">
+            {/* Móvil y tablet: lista con acciones rápidas al deslizar la fila hacia la izquierda */}
+            <ul className="-mx-4 divide-y divide-secondary/60 border-y border-secondary/60 md:-mx-8 lg:hidden">
+                {positions.map((p) => {
+                    const id = Number(p.coin.id);
+                    const confirming = confirmId === id;
+                    const flash = flashes[id];
+                    return (
+                        <li key={p.coin.id} className="animate-fade">
+                            <SwipeableRow
+                                open={swipedId === id}
+                                onOpenChange={(isOpen) => { setSwipedId(isOpen ? id : null); if (!isOpen) setConfirmId(null); }}
+                                onTap={() => navigate(`/portfolio/transactions/${p.coin.id}`)}
+                                actions={[
+                                    { key: "add", label: "Añadir", icon: <HiPlus />, className: "bg-primary text-white", onClick: () => addFor(p.coin) },
+                                    {
+                                        key: "tx", label: "Historial", icon: <HiArrowsRightLeft />, className: "bg-secondary text-text",
+                                        onClick: () => navigate(`/portfolio/transactions/${p.coin.id}`),
+                                    },
+                                    {
+                                        key: "delete",
+                                        label: confirming ? "¿Seguro?" : "Eliminar",
+                                        icon: <HiOutlineTrash />,
+                                        className: confirming ? "bg-negative text-white" : "bg-negative/80 text-white",
+                                        onClick: () => {
+                                            if (confirming) { removeAllCoinTransactions(id); setSwipedId(null); setConfirmId(null); }
+                                            else setConfirmId(id);
+                                        },
+                                    },
+                                ]}
+                            >
+                                {/* Compacta: izquierda símbolo y tenencia; derecha precio actual y beneficio */}
+                                <div className="flex items-center gap-3 px-4 py-2.5 md:px-8">
+                                    {p.coin.logo
+                                        ? <img decoding="async" src={p.coin.logo} alt="" loading="lazy" className="h-8 w-8 shrink-0 rounded-full" />
+                                        : <span className="h-8 w-8 shrink-0 rounded-full bg-secondary" />}
+                                    <div className="min-w-0 flex-1">
+                                        <p className="truncate font-semibold uppercase leading-tight">{p.coin.symbol}</p>
+                                        <p className="mt-0.5 truncate text-xs tabular-nums text-text/50">
+                                            {formatAmount(p.amount)} <span className="uppercase">{p.coin.symbol}</span>
+                                        </p>
+                                    </div>
+                                    <div className="shrink-0 text-right">
+                                        <p className="leading-tight">
+                                            <span className={`font-semibold ${flashBase} -my-0.5 ${flash ? flashClass[flash] : "bg-transparent"}`}>{formatPrice(p.price)}</span>
+                                        </p>
+                                        <p className={`mt-0.5 text-xs font-semibold tabular-nums ${tone(p.pnl)}`}>
+                                            {formatSignedUsd(p.pnl)}
+                                            {p.pnlPct !== null && <span className="font-medium opacity-80"> ({p.pnlPct >= 0 ? "+" : ""}{p.pnlPct.toFixed(1)}%)</span>}
+                                        </p>
+                                    </div>
+                                </div>
+                            </SwipeableRow>
+                        </li>
+                    );
+                })}
+            </ul>
+
+            {/* Escritorio: tabla con acciones al pasar el ratón */}
+            <div className="hidden overflow-x-auto overflow-y-hidden lg:-mx-3 lg:block">
                 <table className="w-full table-fixed border-separate border-spacing-0 text-sm md:table-auto">
                     <thead className="text-xs text-text/50">
                         <tr className={headRowClass}>
@@ -50,13 +131,14 @@ export default function PortfolioTable({ positions }: { positions: Position[] })
                         {positions.map((p) => {
                             const id = Number(p.coin.id);
                             const confirming = confirmId === id;
+                            const flash = flashes[id];
                             return (
                                 <tr key={p.coin.id} onClick={() => navigate(`/portfolio/transactions/${p.coin.id}`)} className={rowClass}>
                                     {/* Activo (en móvil, con el precio y la variación de 24 h debajo) */}
                                     <td className="px-2 py-3 md:px-3 md:py-4">
                                         <div className="flex min-w-0 items-center gap-3">
                                             {p.coin.logo
-                                                ? <img src={p.coin.logo} alt="" loading="lazy" className="h-8 w-8 shrink-0 rounded-full" />
+                                                ? <img decoding="async" src={p.coin.logo} alt="" loading="lazy" className="h-8 w-8 shrink-0 rounded-full" />
                                                 : <span className="h-8 w-8 shrink-0 rounded-full bg-secondary" />}
                                             <div className="min-w-0">
                                                 <p className="truncate font-semibold leading-tight transition-colors group-hover:text-primary">{p.coin.name}</p>
@@ -69,7 +151,7 @@ export default function PortfolioTable({ positions }: { positions: Position[] })
                                     </td>
 
                                     <td className="hidden px-3 py-4 text-right md:table-cell">
-                                        <p className="font-medium tabular-nums">{formatPrice(p.price)}</p>
+                                        <p><span className={`font-medium ${flashBase} ${flash ? flashClass[flash] : "bg-transparent"}`}>{formatPrice(p.price)}</span></p>
                                         <ChangeText value={p.change24h} />
                                     </td>
 

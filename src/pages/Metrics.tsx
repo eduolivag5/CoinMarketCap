@@ -35,11 +35,12 @@ function useMounted() {
     return mounted;
 }
 
+/** Título de sección con, opcionalmente, un subtítulo debajo. */
 function SectionTitle({ children, hint }: { children: ReactNode; hint?: ReactNode }) {
     return (
-        <div className="flex items-baseline justify-between gap-4">
+        <div>
             <h2 className="text-lg font-bold tracking-tight">{children}</h2>
-            {hint && <span className="text-xs font-medium text-text/50">{hint}</span>}
+            {hint && <p className="mt-0.5 text-xs font-medium text-text/50">{hint}</p>}
         </div>
     );
 }
@@ -97,8 +98,9 @@ function SegmentCard({ icon, label, marketCap, volume, change, share, mounted }:
             <div className="space-y-1.5">
                 <div className="h-1.5 overflow-hidden rounded-full bg-secondary/70">
                     <div
-                        className="h-full rounded-full bg-primary transition-[width] duration-700 ease-smooth"
-                        style={{ width: mounted ? `${Math.min(share, 100)}%` : '0%' }}
+                        className="h-full w-full origin-left rounded-full bg-primary transition-transform duration-700 ease-smooth"
+                        // scaleX (GPU) en lugar de width
+                        style={{ transform: `scaleX(${mounted ? Math.min(share, 100) / 100 : 0})` }}
                     />
                 </div>
                 <span className="block text-[11px] font-medium tabular-nums text-text/50">{pct(share)} del mercado total</span>
@@ -192,7 +194,7 @@ export default function Metrics() {
         : null;
 
     return (
-        <div className='space-y-6 md:space-y-8'>
+        <div className='page-stack'>
             <PageHeader
                 icon={<HiChartBar />}
                 eyebrow="Mercado global"

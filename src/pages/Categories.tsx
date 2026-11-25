@@ -14,7 +14,7 @@ export default function Categories() {
     });
 
     return (
-        <div className='space-y-6'>
+        <div className='page-stack'>
             <PageHeader
                 icon={<HiSquares2X2 />}
                 eyebrow="Sectores del mercado"

@@ -1,5 +1,6 @@
 import axios, { isAxiosError } from "axios";
-import { CryptoDetailsSchema, CryptoListingsListSchema, CryptoQuotesDetailsSchema, CryptoQuotesListSchema, SearchSchema } from "../types";
+import { z } from "zod";
+import { CryptoDetailsSchema, CryptoListingsListSchema, CryptoQuotesDetailsSchema, CryptoQuotesListSchema, SearchItemType, SearchSchema } from "../types";
 
 const urlBackend = import.meta.env.VITE_URL_BACKEND;
 
@@ -108,62 +109,133 @@ export async function getCoinQuote(id: string, signal?: AbortSignal) {
 }
 
 
-export async function searchCoins(query: string) {
+/*
+ * Buscador de monedas: SOLO usa la API del backend (VITE_URL_BACKEND).
+ * El endpoint /crypto/map del backend solo encuentra símbolos exactos, así que para buscar por
+ * coincidencia parcial (tipo LIKE: «NEA» → NEAR) se descarga una vez un índice con las primeras
+ * monedas por capitalización (/listings, que ya incluye precios) y se filtra en el navegador.
+ */
+const SEARCH_INDEX_SIZE = 1000;          // ≈1,3 MB; 5.000 serían ≈6 MB
+const SEARCH_INDEX_TTL = 10 * 60_000;    // se renueva como mucho cada 10 min
+const MAX_RESULTS = 12;
+
+type IndexedCoin = z.infer<typeof CryptoListingsListSchema>["data"][number];
+let searchIndex: { coins: IndexedCoin[]; loadedAt: number } | null = null;
+let searchIndexRequest: Promise<IndexedCoin[]> | null = null;
+
+/** Índice de búsqueda (en memoria; varias búsquedas a la vez comparten la misma descarga). */
+async function getSearchIndex(): Promise<IndexedCoin[]> {
+    if (searchIndex && Date.now() - searchIndex.loadedAt < SEARCH_INDEX_TTL) return searchIndex.coins;
+    searchIndexRequest ??= axios
+        .get(`${urlBackend}/listings`, { params: { limit: SEARCH_INDEX_SIZE } })
+        .then(({ data }) => {
+            const parsed = CryptoListingsListSchema.safeParse(data);
+            const coins = parsed.success ? parsed.data.data : [];
+            searchIndex = { coins, loadedAt: Date.now() };
+            return coins;
+        })
+        .finally(() => { searchIndexRequest = null; });
+    return searchIndexRequest;
+}
+
+/** Descarga el índice de búsqueda por adelantado (al abrir el buscador), para que la primera búsqueda sea instantánea. */
+export function preloadSearchIndex() {
+    getSearchIndex().catch(() => { /* se reintentará al buscar */ });
+}
+
+/** Monedas de CoinMarketCap con ese símbolo exacto (vacío si no existe; el backend responde 500). */
+async function mapSymbol(symbol: string, signal?: AbortSignal): Promise<SearchItemType[]> {
     try {
-        const url = `${urlBackend}/crypto/map`; 
-        const params = { symbol: query };
-        const { data } = await axios.get(url, { params });
-
-        // Validación de la respuesta de la API usando Zod
-        const response = SearchSchema.safeParse(data);
-
-        if (response.success && response.data.data) {
-            // Crear una lista con los ids de las criptomonedas
-            const cryptoIds = response.data.data.map((crypto: any) => crypto.id);
-            
-            // Obtener los logos de las criptomonedas
-            const logos = await getCryptoLogos(cryptoIds);
-            
-            // Obtener los precios de las criptomonedas
-            const quotes = await getCriptoListInfo(cryptoIds);
-
-            // Combinar los resultados con los logos y precios
-            const searchResultsWithDetails = response.data.data.map((crypto: any) => {
-                const priceInfo = quotes?.find((quote: any) => quote.id === crypto.id);
-                return {
-                    ...crypto,
-                    logo: logos[crypto.id],
-                    quotes: priceInfo ? priceInfo.quote : null, // Incluir la información de precios (USD)
-                };
-            });
-
-            return searchResultsWithDetails;
-        }
-
+        const { data } = await axios.get(`${urlBackend}/crypto/map`, { params: { symbol }, signal });
+        const parsed = SearchSchema.safeParse(data);
+        return parsed.success ? parsed.data.data ?? [] : [];
     } catch (error) {
-        if (isAxiosError(error) && error.response) {
-            throw new Error(error.response.data.error);
-        } else {
-            throw new Error('Error desconocido');
+        if (axios.isCancel(error)) throw error;
+        return [];
+    }
+}
+
+/**
+ * Pide un dato de varias monedas a la vez y, si la petición conjunta falla (el backend responde 500
+ * si alguna moneda no tiene ese dato), lo pide moneda a moneda y se queda con las que respondan.
+ */
+async function fetchTolerant<T>(ids: number[], fetchMany: (ids: number[]) => Promise<T[]>): Promise<T[]> {
+    try {
+        return await fetchMany(ids);
+    } catch (error) {
+        if (axios.isCancel(error)) throw error;
+        const settled = await Promise.allSettled(ids.map((id) => fetchMany([id])));
+        return settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+    }
+}
+
+/**
+ * Busca monedas por coincidencia parcial de símbolo o nombre (tipo LIKE): «NEA» encuentra NEAR.
+ * Orden: símbolo exacto → empieza por el texto → lo contiene; dentro de cada grupo, por ranking.
+ * Si el símbolo exacto no está entre las primeras monedas del índice, se busca también en /crypto/map.
+ */
+export async function searchCoins(query: string, signal?: AbortSignal): Promise<SearchItemType[]> {
+    const upper = query.trim().toUpperCase();
+    if (!upper) return [];
+
+    try {
+        const index = await getSearchIndex();
+        const score = (symbol: string, name: string) =>
+            symbol === upper ? 0 : symbol.startsWith(upper) || name.startsWith(upper) ? 1 : 2;
+
+        const matches = index
+            .filter((c) => c.symbol.toUpperCase().includes(upper) || c.name.toUpperCase().includes(upper))
+            .sort((a, b) =>
+                score(a.symbol.toUpperCase(), a.name.toUpperCase()) - score(b.symbol.toUpperCase(), b.name.toUpperCase()) ||
+                (a.cmc_rank ?? Infinity) - (b.cmc_rank ?? Infinity))
+            .slice(0, MAX_RESULTS);
+
+        // Resultados del índice (ya traen precio)
+        const results: SearchItemType[] = matches.map((c) => ({
+            id: c.id, rank: c.cmc_rank, name: c.name, symbol: c.symbol, slug: c.slug, platform: null, quotes: c.quote,
+        }));
+
+        // Símbolo exacto fuera del índice (monedas pequeñas): se busca en /crypto/map y se le añade el precio
+        if (!matches.some((c) => c.symbol.toUpperCase() === upper)) {
+            // Hay copias con el mismo símbolo: solo la mejor posicionada
+            const exact = (await mapSymbol(upper, signal)).filter((c) => c.rank !== null).sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity)).slice(0, 1);
+            if (exact.length) {
+                const quotes = await fetchTolerant(exact.map((c) => c.id), async (some) => (await getCriptoListInfo(some)) ?? []);
+                results.unshift(...exact.map((c) => ({ ...c, quotes: quotes.find((q: { id: number }) => q.id === c.id)?.quote })));
+            }
         }
+
+        if (results.length === 0) return [];
+
+        // Logos de los resultados (con caché; tolerante a fallos)
+        const ids = results.map((c) => c.id);
+        const logos: Record<string, string> = Object.fromEntries(
+            await fetchTolerant(ids, async (some) => Object.entries(await getCryptoLogos(some, signal)))
+        );
+        return results.map((c) => ({ ...c, logo: logos[c.id] }));
+    } catch (error) {
+        if (axios.isCancel(error)) throw error;
+        if (isAxiosError(error) && error.response) throw new Error(error.response.data?.error ?? 'Error al buscar');
+        throw error instanceof Error ? error : new Error('Error desconocido');
     }
 }
 
 
 
 
-export async function getCriptoListInfo(id: number[]) {
+/** Cotizaciones de varias monedas por id. El `signal` cancela la petición si ya no hace falta (p. ej. al salir de la página). */
+export async function getCriptoListInfo(id: number[], signal?: AbortSignal) {
     try {
-        
+
         if (id.length === 0) {
             return [];
         }
-        
+
         const listaIds = id.join(',');
 
         const url = `${urlBackend}/crypto/quotes/id`;
         const params = { id: listaIds };
-        const { data } = await axios.get(url, { params });
+        const { data } = await axios.get(url, { params, signal });
 
         // Validación de la respuesta de la API usando Zod
         const response = CryptoQuotesListSchema.safeParse(data);
@@ -172,8 +244,8 @@ export async function getCriptoListInfo(id: number[]) {
             const list = Object.values(response.data.data); // Convertir el objeto en un array
             
             // Obtener los logos de las criptomonedas
-            const logos = await getCryptoLogos(id);
-            
+            const logos = await getCryptoLogos(id, signal);
+
             // Añadir los logos al top100 de criptomonedas
             const listWithLogos = list.map((crypto: any) => ({
                 ...crypto,
@@ -186,6 +258,7 @@ export async function getCriptoListInfo(id: number[]) {
         }
 
     } catch (error) {
+        if (axios.isCancel(error)) throw error;
         if (isAxiosError(error) && error.response) {
             throw new Error(error.response.data.error);
         } else {

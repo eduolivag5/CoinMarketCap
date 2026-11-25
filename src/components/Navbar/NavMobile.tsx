@@ -20,15 +20,17 @@ export default function NavMobile() {
   return (
     <nav
       aria-label="Principal"
-      className="fixed inset-x-0 bottom-0 z-50 border-t border-secondary bg-background/85
-        pb-[env(safe-area-inset-bottom)] backdrop-blur-xl backdrop-saturate-150 md:hidden"
+      // transform-gpu: capa propia en la GPU (la página se desplaza por debajo sin repintar la barra)
+      className="fixed inset-x-0 bottom-0 z-50 transform-gpu border-t border-secondary bg-background/90
+        pb-[env(safe-area-inset-bottom)] backdrop-blur-md backdrop-saturate-150 md:hidden"
     >
       <div ref={containerRef} className="relative mx-auto flex max-w-md items-stretch px-1">
+        {/* Píldora de ancho fijo: se mueve solo con transform (GPU) */}
         <span
           aria-hidden
-          className={`absolute top-2 h-8 rounded-full bg-primary/15
-            ${ready ? 'transition-[left,opacity] duration-300 ease-smooth' : ''}`}
-          style={{ left: pillLeft, width: PILL_WIDTH, opacity: style.visible ? 1 : 0 }}
+          className={`absolute left-0 top-2 h-8 rounded-full bg-primary/15
+            ${ready ? 'transition-[transform,opacity] duration-300 ease-smooth will-change-transform' : ''}`}
+          style={{ transform: `translate3d(${pillLeft}px, 0, 0)`, width: PILL_WIDTH, opacity: style.visible ? 1 : 0 }}
         />
         {MOBILE_ROUTES.map((route, i) => {
           const isActive = i === activeIndex;

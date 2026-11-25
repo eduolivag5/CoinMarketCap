@@ -186,7 +186,7 @@ export default function CoinsTable({ data, searchable = true, showFilters = fals
             ) : (
                 <>
                     {/* Móvil: 2 columnas (moneda | precio + 24h). Desde md: tabla completa. */}
-                    <div className="-mx-2 overflow-x-auto overflow-y-hidden md:mx-0">
+                    <div className="-mx-2 overflow-x-auto overflow-y-hidden md:-mx-3">
                         <table className="w-full table-fixed border-separate border-spacing-0 text-sm md:table-auto">
                             <thead className="text-xs text-text/50">
                                 <tr className={headRowClass}>
@@ -237,7 +237,7 @@ export default function CoinsTable({ data, searchable = true, showFilters = fals
                                             <td className="px-2 py-3 md:max-w-0 md:px-3 md:py-4">
                                                 <div className="flex min-w-0 items-center gap-2.5 md:gap-3">
                                                     {coin.logo
-                                                        ? <img src={coin.logo} alt="" loading="lazy" className="h-7 w-7 shrink-0 rounded-full md:h-8 md:w-8" />
+                                                        ? <img decoding="async" src={coin.logo} alt="" loading="lazy" className="h-7 w-7 shrink-0 rounded-full md:h-8 md:w-8" />
                                                         : <span className="h-7 w-7 shrink-0 rounded-full bg-secondary md:h-8 md:w-8" />}
                                                     <div className="min-w-0">
                                                         <p className="truncate font-semibold leading-tight transition-colors group-hover:text-primary">{coin.name}</p>

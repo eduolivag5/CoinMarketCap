@@ -53,23 +53,20 @@ export default {
           '0%': { backgroundColor: 'rgba(21, 199, 131, 0.14)' },
           '100%': { backgroundColor: 'rgba(21, 199, 131, 0)' },
         },
-        // Ventanas (Modal): panel que sube desde abajo (móvil) o entra desde la derecha (escritorio).
+        // Ventanas (Modal): entran y salen por la derecha (pantalla completa en móvil/tablet, panel lateral en escritorio).
         // Son animaciones (no transiciones): se reproducen siempre al montarse, sin depender del pintado previo.
-        'sheet-in': { from: { transform: 'translateY(100%)' }, to: { transform: 'translateY(0)' } },
-        'sheet-out': { from: { transform: 'translateY(0)' }, to: { transform: 'translateY(100%)' } },
         'drawer-in': { from: { transform: 'translateX(100%)' }, to: { transform: 'translateX(0)' } },
         'drawer-out': { from: { transform: 'translateX(0)' }, to: { transform: 'translateX(100%)' } },
         'fade-out': { from: { opacity: '1' }, to: { opacity: '0' } },
       },
       animation: {
-        'fade-in': 'fade-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both',
+        // backwards (no both): al terminar no deja un transform permanente, que convertiría la página entera en una capa de GPU
+        'fade-in': 'fade-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) backwards',
         fade: 'fade 0.3s ease-out both',
         pop: 'pop 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
         draw: 'draw 0.4s 0.1s ease-out both',
         toast: 'toast 1.8s cubic-bezier(0.22, 1, 0.36, 1) both',
         'row-flash': 'row-flash 1.2s ease-out',
-        'sheet-in': 'sheet-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both',
-        'sheet-out': 'sheet-out 0.25s cubic-bezier(0.4, 0, 1, 1) both',
         'drawer-in': 'drawer-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both',
         'drawer-out': 'drawer-out 0.25s cubic-bezier(0.4, 0, 1, 1) both',
         'fade-out': 'fade-out 0.25s ease-in both',

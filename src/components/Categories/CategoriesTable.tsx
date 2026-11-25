@@ -92,7 +92,7 @@ export default function CategoriesTable({ categories }: CategoriesTableProps) {
             ) : (
                 <>
                     {/* Móvil: 2 columnas (categoría | capitalización + 24h). Desde md: tabla completa. */}
-                    <div className="-mx-2 overflow-x-auto overflow-y-hidden md:mx-0">
+                    <div className="-mx-2 overflow-x-auto overflow-y-hidden md:-mx-3">
                         <table className="w-full table-fixed border-separate border-spacing-0 text-sm md:table-auto">
                             <thead className="text-xs text-text/50">
                                 <tr className={headRowClass}>

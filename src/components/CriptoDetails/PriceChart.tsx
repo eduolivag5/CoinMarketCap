@@ -229,7 +229,7 @@ export default function PriceChart({ symbol, slug, onHover }: PriceChartProps) {
 
     // Pestañas de rango con la píldora deslizante del resto de la web
     const rangeIndex = CHART_RANGES.findIndex((r) => r.value === range);
-    const { containerRef: rangesRef, setItemRef, style, ready } = useActiveIndicator(rangeIndex);
+    const { containerRef: rangesRef, setItemRef, indicatorStyle, indicatorTransition } = useActiveIndicator(rangeIndex);
 
     const empty = !isPending && !isFetching && data === null;
 
@@ -246,8 +246,8 @@ export default function PriceChart({ symbol, slug, onHover }: PriceChartProps) {
                     <div ref={rangesRef} className="relative flex flex-1 rounded-xl bg-secondary/40 p-1 md:flex-none" role="group" aria-label="Periodo">
                         <span
                             aria-hidden
-                            className={`absolute inset-y-1 rounded-lg bg-background shadow-sm ${ready ? "transition-[left,width] duration-300 ease-smooth" : ""}`}
-                            style={{ left: style.left, width: style.width, opacity: style.visible ? 1 : 0 }}
+                            className={`absolute inset-y-1 left-0 rounded-lg bg-background shadow-sm ${indicatorTransition}`}
+                            style={indicatorStyle}
                         />
                         {CHART_RANGES.map((r, i) => (
                             <button

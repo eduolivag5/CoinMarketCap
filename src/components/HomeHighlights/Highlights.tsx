@@ -50,7 +50,7 @@ function Tile({ label, shortLabel, children, footer, className = "" }: {
                     <span className="md:hidden">{shortLabel}</span>
                     <span className="hidden md:inline">{label}</span>
                 </span>
-                <HiArrowUpRight className="hidden h-3.5 w-3.5 shrink-0 text-text/40 opacity-0 transition-all duration-200 group-hover:translate-x-0.5 group-hover:opacity-100 md:block" />
+                <HiArrowUpRight className="hidden h-3.5 w-3.5 shrink-0 text-text/40 opacity-0 transition-[transform,opacity] duration-200 group-hover:translate-x-0.5 group-hover:opacity-100 md:block" />
             </div>
             {/* Sin pie (Fear & Greed): ocupa el alto restante, centrado.
                 Con pie: en móvil (pie oculto) los datos se anclan abajo para no dejar hueco bajo la cifra. */}

@@ -76,7 +76,7 @@ export default function CriptoDetails() {
     }
 
     return (
-        <div className="space-y-8 md:space-y-10">
+        <div className="page-stack">
             <CoinHero
                 info={info}
                 quote={quote}

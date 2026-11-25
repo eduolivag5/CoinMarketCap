@@ -1,8 +1,8 @@
 import { HiMagnifyingGlass } from 'react-icons/hi2';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FaSearch } from 'react-icons/fa';
 import { useMutation } from '@tanstack/react-query';
-import { searchCoins } from '../api/coins';
+import { preloadSearchIndex, searchCoins } from '../api/coins';
 import Loading from '../components/Loading';
 import { SearchItemsType } from '../types';
 import { useNavigate } from 'react-router-dom';
@@ -12,6 +12,9 @@ import PageHeader from '../components/PageHeader';
 import { ChangeText } from '../components/table/TableParts';
 
 export default function Search() {
+    // Precargar el índice de búsqueda al entrar: así la primera búsqueda es instantánea
+    useEffect(() => preloadSearchIndex(), []);
+
     const [searchText, setSearchText] = React.useState('');
     const [results, setResults] = React.useState<SearchItemsType | undefined>([]);
 
@@ -49,7 +52,7 @@ export default function Search() {
     };
 
     return (
-        <div className='space-y-6'>
+        <div className='page-stack'>
             <PageHeader
                 icon={<HiMagnifyingGlass />}
                 eyebrow="Explorar"
@@ -100,7 +103,7 @@ export default function Search() {
                                         >
                                             <td className='py-4 px-4 md:px-5 border-none'>
                                                 <div className='flex items-center gap-3'>
-                                                    <img src={result.logo} alt={result.name} className='rounded-full w-8 h-8 bg-secondary/20 p-0.5 shadow-sm' />
+                                                    <img decoding="async" src={result.logo} alt={result.name} className='rounded-full w-8 h-8 bg-secondary/20 p-0.5 shadow-sm' />
                                                     <div className='flex flex-col'>
                                                         <p className='font-bold tracking-tight'>{result.name}</p>
                                                         <p className='text-[10px] uppercase opacity-55 font-semibold md:hidden'>{result.symbol}</p>

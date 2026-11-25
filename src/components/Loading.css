@@ -125,3 +125,12 @@
     background: none;
   }
 }
+
+/* GPU: el anillo y el halo giran en su propia capa (el desenfoque del halo se calcula una vez, no en cada fotograma) */
+.loader__ring,
+.loader__glow {
+  will-change: transform;
+}
+.loader__logo {
+  will-change: transform, opacity;
+}

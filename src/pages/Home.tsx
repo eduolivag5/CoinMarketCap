@@ -3,7 +3,7 @@ import Highlights from "../components/HomeHighlights/Highlights";
 
 export default function Home() {
     return (
-        <div className="space-y-6 md:space-y-8">
+        <div className="page-stack">
             <Highlights />
             <Top100ByMCAP />
         </div>

@@ -5,7 +5,9 @@ import { useTransactionStore } from '../store/transactions';
 import { SearchItemType } from '../types';
 import { convertTransactionsToPortfolio } from '../utils';
 
-const REFRESH_MS = 2 * 60_000; // igual que el resto de la web
+const REFRESH_MS = 2 * 60_000; // igual que Home
+/** Si una actualización falla, se espera más antes de volver a intentarlo (como en Home). */
+const ERROR_REFRESH_MS = 4 * 60_000;
 
 export interface Position {
     coin: SearchItemType;
@@ -23,6 +25,8 @@ export interface Position {
     change24h: number | null;
     /** Peso en la cartera (%). */
     share: number;
+    /** El precio viene de la cotización en vivo (y no del guardado con la transacción). */
+    live: boolean;
 }
 
 export interface PortfolioTotals {
@@ -47,13 +51,16 @@ export function usePortfolio() {
 
     const { data: quotes, isFetching } = useQuery({
         queryKey: ['portfolio-quotes', ids.join(',')],
-        queryFn: () => getCriptoListInfo(ids),
+        queryFn: ({ signal }) => getCriptoListInfo(ids, signal),
         enabled: ids.length > 0,
-        staleTime: REFRESH_MS - 5_000,
-        refetchInterval: REFRESH_MS,
+        // Precios en vivo cada 2 min (4 min si falla); con la pestaña oculta no se pide nada
+        refetchInterval: (query) => (query.state.status === 'error' ? ERROR_REFRESH_MS : REFRESH_MS),
         refetchIntervalInBackground: false,
+        // Al volver a la página solo se pide si los precios tienen más de 1 min 55 s
+        staleTime: REFRESH_MS - 5_000,
         placeholderData: (previous) => previous,
         retry: 1,
+        retryDelay: 5_000,
     });
 
     return useMemo(() => {
@@ -75,6 +82,7 @@ export function usePortfolio() {
                 pnl,
                 pnlPct: h.totalInvested > 0 ? (pnl / h.totalInvested) * 100 : null,
                 change24h: usd?.percent_change_24h ?? null,
+                live: Boolean(live),
             };
         });
 

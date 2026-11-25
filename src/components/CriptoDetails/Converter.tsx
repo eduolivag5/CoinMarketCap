@@ -35,7 +35,7 @@ function AmountField({ id, value, onChange, logo, symbol }: {
                     [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             />
             <span className="flex shrink-0 items-center gap-2 text-sm font-semibold">
-                <img src={logo} alt="" className="h-6 w-6 rounded-full" />
+                <img decoding="async" src={logo} alt="" className="h-6 w-6 rounded-full" />
                 {symbol}
             </span>
         </label>

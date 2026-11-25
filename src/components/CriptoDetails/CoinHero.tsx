@@ -45,7 +45,7 @@ export default function CoinHero({ info, quote, flash, hover, yearChange, inWatc
     return (
         <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3.5 md:gap-x-5">
             {/* Logo: ocupa las dos filas (nombre + precio). Máx. 64 px para no ampliar más de la cuenta */}
-            <img
+            <img decoding="async"
                 src={info.logo}
                 // Versión 128/200 px en pantallas de alta densidad: nítido aunque la original sea de 64×64
                 srcSet={logoSrcSet(info.logo)}
