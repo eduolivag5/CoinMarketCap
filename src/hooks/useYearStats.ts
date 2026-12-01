@@ -13,15 +13,15 @@ export interface YearStats {
 const DAY = 24 * 60 * 60;
 
 /**
- * Estadísticas del último año calculadas con el histórico diario (la API de CoinMarketCap
- * no da la variación anual). Usa exactamente la misma consulta que el rango «1A» del gráfico,
+ * Estadísticas del último año calculadas con el histórico diario del backend (la cotización
+ * no trae la variación anual). Usa exactamente la misma consulta que el rango «1A» del gráfico,
  * así que comparten caché: no hay petición extra si ya se ha abierto ese rango.
  */
-export function useYearStats(symbol: string, slug: string): YearStats | null {
+export function useYearStats(id: number | undefined): YearStats | null {
     const { data } = useQuery({
-        queryKey: ['coin-chart', symbol, slug, '1A'],
-        queryFn: ({ signal }) => getCoinChart({ symbol, slug, range: '1A' }, signal),
-        enabled: !!symbol && !!slug, // espera a tener la moneda
+        queryKey: ['coin-chart', id, '1A'],
+        queryFn: ({ signal }) => getCoinChart({ id: id as number, range: '1A' }, signal),
+        enabled: id !== undefined, // espera a tener la moneda
         staleTime: 10 * 60_000,
         retry: 1,
     });
@@ -33,14 +33,12 @@ export function useYearStats(symbol: string, slug: string): YearStats | null {
         const last = data.line[data.line.length - 1];
         // Solo se habla de «1 año» si el histórico cubre realmente casi todo el año
         const coversYear = last.time - first.time >= 330 * DAY;
-
-        const highs = data.candles ? data.candles.map((c) => c.high) : data.line.map((p) => p.value);
-        const lows = data.candles ? data.candles.map((c) => c.low) : data.line.map((p) => p.value);
+        const values = data.line.map((p) => p.value);
 
         return {
             change: coversYear && first.value ? ((last.value - first.value) / first.value) * 100 : null,
-            low: Math.min(...lows),
-            high: Math.max(...highs),
+            low: Math.min(...values),
+            high: Math.max(...values),
         };
     }, [data]);
 }

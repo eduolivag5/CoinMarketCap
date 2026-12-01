@@ -55,7 +55,7 @@ export default function CriptoDetails() {
     const flash = usePriceFlashes(priced, 5000)[quote?.id ?? -1];
 
     // Variación de 1 año y rango de 52 semanas (con el histórico diario; comparte caché con el rango «1A» del gráfico)
-    const year = useYearStats(info?.symbol ?? "", quote?.slug ?? "");
+    const year = useYearStats(quote?.id);
 
     const coinId = Number(id);
     const inWatchlist = watchlist.includes(coinId);
@@ -88,7 +88,7 @@ export default function CriptoDetails() {
             />
 
             {/* Gráfico a todo el ancho, sin contenedor; al recorrerlo, el precio de arriba muestra el del cursor */}
-            <PriceChart symbol={info.symbol} slug={quote.slug} onHover={setHover} />
+            <PriceChart id={quote.id} symbol={info.symbol} onHover={setHover} />
 
             {/* Contenido + columna lateral fija (en móvil, la columna lateral va primero) */}
             <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-12">

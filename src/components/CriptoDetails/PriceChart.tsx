@@ -6,17 +6,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
-    AreaSeries, CandlestickSeries, ColorType, CrosshairMode, LineStyle, createChart,
-    type IChartApi, type ISeriesApi, type MouseEventParams, type SeriesType, type UTCTimestamp,
+    AreaSeries, ColorType, CrosshairMode, LineStyle, createChart,
+    type IChartApi, type ISeriesApi, type MouseEventParams, type UTCTimestamp,
 } from "lightweight-charts";
-import { HiChartBar, HiPresentationChartLine } from "react-icons/hi2";
 import { CHART_RANGES, ChartRange, getCoinChart } from "../../api/charts";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useActiveIndicator } from "../Navbar/useActiveIndicator";
 import { ChangeChip } from "../table/TableParts";
 import Loading from "../Loading";
-
-type ChartType = "area" | "candles";
 
 /** Punto bajo el cursor, para que la cabecera de la página muestre su precio y fecha. */
 export interface ChartHover {
@@ -25,7 +22,6 @@ export interface ChartHover {
 }
 
 const RANGE_STORAGE_KEY = "coin-chart-range";
-const TYPE_STORAGE_KEY = "coin-chart-type";
 const INTRADAY: ChartRange[] = ["1D", "7D", "1M"];
 
 const POSITIVE = [21, 199, 131];  // #15c783
@@ -52,7 +48,7 @@ function formatTime(time: number, range: ChartRange) {
 }
 
 const RANGE_TEXT: Record<ChartRange, string> = {
-    "1D": "en 24 h", "7D": "en 7 días", "1M": "en 30 días", "3M": "en 90 días", "1A": "en 1 año", "MAX": "desde el inicio",
+    "1D": "en 24 h", "7D": "en 7 días", "1M": "en 30 días", "3M": "en 90 días", "1A": "en 1 año",
 };
 
 /** Colores del gráfico a partir de las variables de color de la web. */
@@ -77,9 +73,9 @@ function chartThemeOptions() {
 }
 
 interface PriceChartProps {
+    /** Id de CoinMarketCap de la moneda (con él se pide el histórico al backend). */
+    id: number;
     symbol: string;
-    /** Slug de CoinMarketCap (se usa como id de CoinGecko en el respaldo). */
-    slug: string;
     /** Se llama al mover el cursor por el gráfico (null al salir). */
     onHover?: (hover: ChartHover | null) => void;
 }
@@ -90,11 +86,11 @@ interface PriceChartProps {
  * - Deslizar en vertical sobre el gráfico hace scroll de la página (no se queda «atrapado»).
  * - El precio bajo el cursor se comunica con `onHover` para mostrarlo en grande en la cabecera.
  */
-export default function PriceChart({ symbol, slug, onHover }: PriceChartProps) {
+export default function PriceChart({ id, symbol, onHover }: PriceChartProps) {
     const isMobile = useMediaQuery("(max-width: 639px)");
     const containerRef = useRef<HTMLDivElement>(null);
     const chartRef = useRef<IChartApi | null>(null);
-    const seriesRef = useRef<ISeriesApi<SeriesType> | null>(null);
+    const seriesRef = useRef<ISeriesApi<"Area"> | null>(null);
     // Refs para usar valores actuales dentro del callback del cursor (creado una sola vez)
     const onHoverRef = useRef(onHover);
     onHoverRef.current = onHover;
@@ -105,14 +101,12 @@ export default function PriceChart({ symbol, slug, onHover }: PriceChartProps) {
     });
     const rangeRef = useRef(range);
     rangeRef.current = range;
-    const [type, setType] = useState<ChartType>(() => (localStorage.getItem(TYPE_STORAGE_KEY) === "candles" ? "candles" : "area"));
 
     useEffect(() => localStorage.setItem(RANGE_STORAGE_KEY, range), [range]);
-    useEffect(() => localStorage.setItem(TYPE_STORAGE_KEY, type), [type]);
 
-    const { data, isFetching, isPending, isPlaceholderData } = useQuery({
-        queryKey: ["coin-chart", symbol, slug, range],
-        queryFn: ({ signal }) => getCoinChart({ symbol, slug, range }, signal),
+    const { data, isFetching, isPending, isPlaceholderData, isError } = useQuery({
+        queryKey: ["coin-chart", id, range],
+        queryFn: ({ signal }) => getCoinChart({ id, range }, signal),
         // Mientras llega el nuevo rango se sigue viendo el anterior (sin parpadeos)
         placeholderData: keepPreviousData,
         staleTime: range === "1D" ? 60_000 : 10 * 60_000,
@@ -120,9 +114,6 @@ export default function PriceChart({ symbol, slug, onHover }: PriceChartProps) {
         refetchIntervalInBackground: false,
         retry: 1,
     });
-
-    const canCandles = !!data?.candles;
-    const effectiveType: ChartType = type === "candles" && canCandles ? "candles" : "area";
 
     // Variación en el rango visible (primer → último precio)
     const change = useMemo(() => {
@@ -165,8 +156,7 @@ export default function PriceChart({ symbol, slug, onHover }: PriceChartProps) {
                 onHoverRef.current?.(null);
                 return;
             }
-            // Área → value; velas → close
-            const raw: unknown = "value" in point ? point.value : "close" in point ? point.close : null;
+            const raw: unknown = "value" in point ? point.value : null;
             if (typeof raw === "number") {
                 onHoverRef.current?.({ price: raw, label: formatTime(param.time as number, rangeRef.current) });
             }
@@ -189,7 +179,7 @@ export default function PriceChart({ symbol, slug, onHover }: PriceChartProps) {
         });
     }, [isMobile]);
 
-    // 3) Serie (área o velas) con los datos del rango; color según suba o baje en el periodo
+    // 3) Serie de área con los datos del rango; color según suba o baje en el periodo
     useEffect(() => {
         const chart = chartRef.current;
         if (!chart || !data) return;
@@ -204,38 +194,29 @@ export default function PriceChart({ symbol, slug, onHover }: PriceChartProps) {
         const priceFormat = { type: "price" as const, precision, minMove: 1 / 10 ** precision };
         const trend = (change ?? 0) >= 0 ? POSITIVE : NEGATIVE;
 
-        if (effectiveType === "candles" && data.candles) {
-            const series = chart.addSeries(CandlestickSeries, {
-                upColor: rgba(POSITIVE), downColor: rgba(NEGATIVE),
-                wickUpColor: rgba(POSITIVE), wickDownColor: rgba(NEGATIVE),
-                borderVisible: false, priceLineVisible: false, priceFormat,
-            });
-            series.setData(data.candles.map((c) => ({ ...c, time: c.time as UTCTimestamp })));
-            seriesRef.current = series;
-        } else {
-            const series = chart.addSeries(AreaSeries, {
-                lineColor: rgba(trend), lineWidth: 2,
-                topColor: rgba(trend, 0.22), bottomColor: rgba(trend, 0),
-                crosshairMarkerRadius: 4, crosshairMarkerBorderColor: rgba(trend), crosshairMarkerBackgroundColor: "#ffffff",
-                priceLineVisible: false, lastValueVisible: false, priceFormat,
-            });
-            series.setData(data.line.map((p) => ({ ...p, time: p.time as UTCTimestamp })));
-            seriesRef.current = series;
-        }
+        const series = chart.addSeries(AreaSeries, {
+            lineColor: rgba(trend), lineWidth: 2,
+            topColor: rgba(trend, 0.22), bottomColor: rgba(trend, 0),
+            crosshairMarkerRadius: 4, crosshairMarkerBorderColor: rgba(trend), crosshairMarkerBackgroundColor: "#ffffff",
+            priceLineVisible: false, lastValueVisible: false, priceFormat,
+        });
+        series.setData(data.line.map((p) => ({ ...p, time: p.time as UTCTimestamp })));
+        seriesRef.current = series;
 
         chart.applyOptions({ timeScale: { timeVisible: INTRADAY.includes(range), secondsVisible: false } });
         chart.timeScale().fitContent();
-    }, [data, effectiveType, range, change]);
+    }, [data, range, change]);
 
     // Pestañas de rango con la píldora deslizante del resto de la web
     const rangeIndex = CHART_RANGES.findIndex((r) => r.value === range);
     const { containerRef: rangesRef, setItemRef, indicatorStyle, indicatorTransition } = useActiveIndicator(rangeIndex);
 
-    const empty = !isPending && !isFetching && data === null;
+    // Sin datos (moneda sin histórico) o error del backend sin nada que mostrar
+    const empty = !isPending && !isFetching && (data === null || (isError && !data));
 
     return (
         <div>
-            {/* Controles (encima del gráfico): variación del periodo · rangos · tipo */}
+            {/* Controles (encima del gráfico): variación del periodo · rangos */}
             <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <div className="hidden min-w-0 items-center gap-2 text-xs text-text/50 md:flex">
                     {change !== null && <ChangeChip value={change} />}
@@ -262,31 +243,6 @@ export default function PriceChart({ symbol, slug, onHover }: PriceChartProps) {
                                 {r.label}
                             </button>
                         ))}
-                    </div>
-
-                    <div className="flex shrink-0 rounded-xl bg-secondary/40 p-1" role="group" aria-label="Tipo de gráfico">
-                        {([
-                            { value: "area", label: "Área", icon: <HiPresentationChartLine className="h-4 w-4" /> },
-                            { value: "candles", label: "Velas", icon: <HiChartBar className="h-4 w-4" /> },
-                        ] as const).map((option) => {
-                            const active = effectiveType === option.value;
-                            const disabled = option.value === "candles" && !canCandles;
-                            return (
-                                <button
-                                    key={option.value}
-                                    type="button"
-                                    onClick={() => setType(option.value)}
-                                    disabled={disabled}
-                                    aria-pressed={active}
-                                    title={disabled ? "Velas no disponibles para esta moneda" : option.label}
-                                    className={`grid h-8 w-8 place-items-center rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-30
-                                        ${active ? "bg-background text-primary shadow-sm" : "text-text/55 hover:text-text"}`}
-                                >
-                                    {option.icon}
-                                    <span className="sr-only">{option.label}</span>
-                                </button>
-                            );
-                        })}
                     </div>
                 </div>
             </div>
@@ -316,11 +272,8 @@ export default function PriceChart({ symbol, slug, onHover }: PriceChartProps) {
                 )}
             </div>
 
-            {/* Pie: fuente de datos + atribución de la librería (requisito de su licencia al no mostrar su logo) */}
+            {/* Pie: atribución de la librería (requisito de su licencia al no mostrar su logo) */}
             <div className="mt-2 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[11px] text-text/40">
-                {data && (
-                    <span>Datos: {data.source === "binance" ? `Binance (${symbol.toUpperCase()}/USDT)` : "CoinGecko"}</span>
-                )}
                 <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-text/70">
                     Gráfico: TradingView Lightweight Charts™
                 </a>
